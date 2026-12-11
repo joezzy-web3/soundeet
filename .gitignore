@@ -4,3 +4,4 @@ build/
 gate/gate
 core/alarm_core
 core/sensor
+core/supervisor
