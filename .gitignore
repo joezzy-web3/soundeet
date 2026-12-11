@@ -6,3 +6,5 @@ core/alarm_core
 core/sensor
 core/supervisor
 core/supervisor
+core/ack
+core/ack

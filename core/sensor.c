@@ -15,19 +15,19 @@ int main(int c, char **v) {
   uint16_t id = c > 1 ? atoi(v[1]) : 1;
   int coid = -1; uint32_t seq = 0;
   for (;;) {
-    sd_alarm_t m = { SD_ALARM, id, ++seq, now_ns(), (int)(seq * 10), (uint32_t)getpid() };
-    m.epoch = (uint32_t)getpid();
+    ++seq;
+    int high = ((seq + id * 3) / 15) % 2;
+    sd_alarm_t m = { SD_ALARM, id, seq, now_ns(), high ? 80 : 20, (uint32_t)getpid() };
     sd_ack_t ack;
-    for (;;) { /* hold this alarm until the core confirms it */
+    for (;;) { /* hold until the core confirms */
       if (coid == -1 && (coid = name_open(CORE_NAME, 0)) == -1) {
         printf("sensor %u: core down, holding seq %u\n", id, seq);
         sleep(1); continue;
       }
       if (MsgSend(coid, &m, sizeof m, &ack, sizeof ack) == 0) break;
-      printf("sensor %u: seq %u not delivered (%s), resending\n", id, seq, strerror(errno));
+      printf("sensor %u: seq %u not delivered, resending\n", id, seq);
       name_close(coid); coid = -1;
     }
-    printf("sensor %u: seq %u acked%s\n", id, ack.seq, ack.dup ? " (dup)" : "");
     sleep(1);
   }
 }
