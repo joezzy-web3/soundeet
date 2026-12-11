@@ -10,6 +10,7 @@ typedef struct {
   uint32_t seq;    /* per-sensor number */
   uint64_t t_ns;   /* time detected */
   int32_t value;   /* reading */
+  uint32_t epoch;  /* sensor run id */
 } sd_alarm_t;
 typedef struct { uint32_t seq; uint8_t dup; } sd_ack_t;
 #endif

@@ -15,7 +15,8 @@ int main(int c, char **v) {
   uint16_t id = c > 1 ? atoi(v[1]) : 1;
   int coid = -1; uint32_t seq = 0;
   for (;;) {
-    sd_alarm_t m = { SD_ALARM, id, ++seq, now_ns(), (int)(seq * 10) };
+    sd_alarm_t m = { SD_ALARM, id, ++seq, now_ns(), (int)(seq * 10), (uint32_t)getpid() };
+    m.epoch = (uint32_t)getpid();
     sd_ack_t ack;
     for (;;) { /* hold this alarm until the core confirms it */
       if (coid == -1 && (coid = name_open(CORE_NAME, 0)) == -1) {
