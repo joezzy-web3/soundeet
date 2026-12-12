@@ -15,6 +15,8 @@ QNX_SDP_ENV=${QNX_SDP_ENV:-$HOME/qnx800/qnxsdp-env.sh}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PROGS="alarm_core sensor ack supervisor udp_gw sd_pub"
 export SOUNDEET_QNX
+# private settings (web relay key); .env is never committed
+if [ -f "$ROOT/.env" ]; then set -a; . "$ROOT/.env"; set +a; fi
 
 q() { ssh -o BatchMode=yes -o ConnectTimeout=5 "$SOUNDEET_QNX" "$@" 2> >(grep -v '^\*\*' >&2); }
 LIST='u=$(id -un); for f in /proc/[0-9]*/as; do p=${f#/proc/}; p=${p%/as};

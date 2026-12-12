@@ -18,6 +18,7 @@
   --sh: 0 1px 2px rgba(42,35,64,0.05), 0 12px 32px rgba(42,35,64,0.07);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--stage); color: var(--text); font-family: var(--f); }
 .stage { padding: 28px; }
 .panel { max-width: 1240px; margin: 0 auto; background: var(--bg); border-radius: 36px; padding: 28px 32px 36px; display: flex; flex-direction: column; gap: 24px; }
@@ -77,6 +78,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   <span class="muted small" id="updated" aria-live="polite">Waiting for data…</span>
 </div>
 
+<div id="modebar" hidden class="banner" style="background: var(--s2); color: var(--text); align-items: center; flex-wrap: wrap"></div>
 <div id="banners" style="display: flex; flex-direction: column; gap: 10px" aria-live="assertive"></div>
 
 <div class="row">
@@ -239,7 +241,7 @@ function render() {
   else if (!latest.core) b.push(['bad', `<b>The Alarm Core is not answering.</b> The supervisor restarts it and it reloads its list from disk. Showing its last list, from ${shown ? fmtTime(shown.rx) : '—'}.`]);
   if (coreUp && latest.saveOk === 0) b.push(['warn', '<b>The core cannot save its alarm list.</b> A restart now would lose it.']);
   $('banners').innerHTML = b.map(([k, t]) => `<div class="banner ${k}" role="alert"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="flex: 0 0 auto; margin-top: 1px"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18v.5"/></svg><span>${t}</span></div>`).join('');
-  $('updated').textContent = shown ? `${coreUp ? 'Live' : 'Last list'} · ${fmtTime(shown.rx)}` : 'Waiting for data…';
+  $('updated').textContent = !shown ? 'Waiting for data…' : mode === 'replay' ? `Recording · ${Math.round((Date.now() - playStart) / 1000)} s in` : `${coreUp ? 'Live' : 'Last list'} · ${fmtTime(shown.rx)}`;
 
   // counts
   const act = rows.filter((r) => NEEDS(r.state)).length;
@@ -408,7 +410,7 @@ function renderList(rows, coreUp, shown) {
   const rank = (r) => (NEEDS(r.state) ? 0 : ON_ACKED(r.state) ? 1 : r.state === SUP ? 2 : 3);
   const held = (id) => rows.filter((r) => r.state === SUP && r.cause === id).length;
   list.sort((a, b) => rank(a) - rank(b) || ((b.flags & F_FIRST) - (a.flags & F_FIRST)) || held(b.id) - held(a.id) || a.id - b.id);
-  $('listnote').textContent = !shown ? '' : `${list.length} not normal · ${coreUp ? 'live from the QNX core' : 'last known list'}`;
+  $('listnote').textContent = !shown ? '' : `${list.length} not normal · ${!coreUp ? 'last known list' : mode === 'replay' ? 'from the recorded run' : 'live from the QNX core'}`;
   if (!shown) return;
   if (!list.length) { $('list').innerHTML = '<div class="empty">All sensors normal. Nothing to show.</div>'; return; }
   $('list').innerHTML = list.map((r) => {
@@ -426,24 +428,99 @@ function renderList(rows, coreUp, shown) {
   }).join('');
 }
 
-function connect() {
+// Where the data comes from:
+//   local  - served by dashboard/server.js on this computer: live stream over SSE
+//   live   - on the web (Vercel), while this computer pushes snapshots to /api/push
+//   replay - on the web when nothing is pushing: a recorded real run, played in a loop
+const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
+let mode = LOCAL ? 'local' : 'replay';
+let rec = null, playStart = 0, playIdx = 0, lastLiveRx = 0, firstPlay = true;
+const LIVE_FRESH_MS = 5000, LIVE_GONE_MS = 15000;
+
+function loadHistory(list) {
+  snaps = list.slice(-200);
+  // a core restart that happened just before the page opened is in the history too
+  pidSeen = null; restart = null;
+  for (const s of snaps) if (s.core) {
+    if (pidSeen !== null && s.pid !== pidSeen) restart = { from: pidSeen, to: s.pid, at: s.rx };
+    pidSeen = s.pid;
+  }
+  if (snaps.length) lastRx = snaps[snaps.length - 1].rx;
+}
+
+function setMode(m) {
+  mode = m;
+  const b = $('modebar');
+  if (m === 'replay') {
+    const when = rec && rec.recorded ? new Date(rec.recorded).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    b.hidden = false;
+    b.innerHTML = `<span class="pill" style="background: var(--text); color: #fff">▶ Recording</span><span>A real run of the Alarm Core on QNX${when ? `, recorded ${when}` : ''}: a blackout, a core crash and restart, then an acknowledge. Plays in a loop. When the ship computer is online this page shows it live.</span>`;
+    $('hosttext').textContent = 'QNX · recording';
+  } else if (m === 'live') {
+    b.hidden = false;
+    b.innerHTML = '<span class="pill" style="background: var(--lime); color: var(--limeink)">● Live</span><span>Live from the Alarm Core on QNX, relayed through this site. View only.</span>';
+    $('hosttext').textContent = 'QNX · live';
+  } else b.hidden = true;
+}
+
+function connectLocal() {
   const es = new EventSource('/events');
   es.addEventListener('hello', (e) => {
     const h = JSON.parse(e.data);
     $('hosttext').textContent = `QNX ${h.host}`;
-    link = h.link; snaps = h.history || [];
-    // a core restart that happened just before the page opened is in the history too
-    pidSeen = null; restart = null;
-    for (const s of snaps) if (s.core) {
-      if (pidSeen !== null && s.pid !== pidSeen) restart = { from: pidSeen, to: s.pid, at: s.rx };
-      pidSeen = s.pid;
-    }
-    if (snaps.length) lastRx = snaps[snaps.length - 1].rx;
+    link = h.link; loadHistory(h.history || []);
     render();
   });
   es.addEventListener('snap', (e) => onSnap(JSON.parse(e.data)));
   es.addEventListener('link', (e) => { link = JSON.parse(e.data); render(); });
   es.onerror = () => { link = { up: false, why: 'The dashboard server is not running (node dashboard/server.js).' }; render(); };
+}
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(url + ' ' + r.status);
+  return r.json();
+}
+
+async function startReplay() {
+  try { if (!rec) rec = await getJSON('/recording.json'); } catch { link = { up: false, why: 'Recording not found.' }; render(); return; }
+  // ?t=12 jumps 12 s into the first play (handy for showing the crash)
+  const jump = firstPlay ? Math.max(0, Number(new URLSearchParams(location.search).get('t')) || 0) * 1000 : 0;
+  firstPlay = false;
+  playStart = Date.now() - jump; playIdx = 0; snaps = []; pidSeen = null; restart = null;
+  // snapshots before the jump point go straight into the history, so charts are full
+  if (jump) { const past = []; while (playIdx < rec.snaps.length && rec.snaps[playIdx].dt <= jump) { past.push({ ...rec.snaps[playIdx], rx: playStart + rec.snaps[playIdx].dt }); playIdx++; } loadHistory(past); }
+  link = { up: true, why: '' };
+  setMode('replay');
+}
+function tickReplay() {
+  if (mode !== 'replay' || !rec) return;
+  const t = Date.now() - playStart, list = rec.snaps;
+  while (playIdx < list.length && list[playIdx].dt <= t) { onSnap({ ...list[playIdx], rx: playStart + list[playIdx].dt }); playIdx++; }
+  if (playIdx >= list.length && t > list[list.length - 1].dt + 1500) startReplay();
+}
+
+async function pollLive() {
+  let d = null;
+  try { d = await getJSON('/api/live'); } catch { /* treated as no live data */ }
+  const live = d && d.snaps && d.snaps.length && d.ageMs < LIVE_FRESH_MS;
+  if (live) {
+    const newest = d.snaps[d.snaps.length - 1];
+    const off = Date.now() - d.ageMs - newest.rx;   // put the relay's clock on ours
+    const fresh = d.snaps.filter((s) => s.rx > lastLiveRx).map((s) => ({ ...s, rx: s.rx + off }));
+    if (mode !== 'live') { setMode('live'); link = { up: true, why: '' }; loadHistory(fresh); render(); }
+    else fresh.forEach(onSnap);
+    lastLiveRx = newest.rx;
+  } else if (mode === 'live' && (!d || !d.snaps || !d.snaps.length || d.ageMs > LIVE_GONE_MS)) {
+    lastLiveRx = 0; startReplay();      // the ship computer went offline: back to the recording
+  }
+}
+
+function connect() {
+  if (LOCAL) { connectLocal(); return; }
+  startReplay();
+  pollLive(); setInterval(pollLive, 1000);
+  setInterval(tickReplay, 100);
 }
 setInterval(render, 500);   // keeps charts moving and notices silence
 connect();

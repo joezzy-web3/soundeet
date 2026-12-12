@@ -5,6 +5,9 @@
 //
 //   node dashboard/server.js            then open http://127.0.0.1:8080
 // Settings (environment): SOUNDEET_QNX (default qnxuser@192.168.122.10), PORT (8080).
+// Optional web relay: with SOUNDEET_RELAY_URL (e.g. https://soundeet.vercel.app) and
+// SOUNDEET_PUSH_KEY set (start.sh reads them from the private .env), it also sends the
+// recent snapshots to RELAY/api/push once a second, so the web page can show them live.
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -63,6 +66,32 @@ function startPublisher() {
   });
 }
 
+// ---- optional relay to the web page (view only: it only ever sends snapshots up) ----
+const RELAY = (process.env.SOUNDEET_RELAY_URL || '').replace(/\/+$/, '');
+const PUSH_KEY = process.env.SOUNDEET_PUSH_KEY || '';
+let pushedUpTo = 0, relayOk = null, pushing = false;
+async function relayPush() {
+  if (!RELAY || !PUSH_KEY || pushing || !link.up || !history.length) return;
+  const newest = history[history.length - 1].rx;
+  if (newest <= pushedUpTo) return;
+  pushing = true;
+  try {
+    const r = await fetch(`${RELAY}/api/push`, {
+      method: 'POST', signal: AbortSignal.timeout(4000),
+      headers: { Authorization: `Bearer ${PUSH_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snaps: history.slice(-60) }),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status} ${(await r.text()).slice(0, 120)}`);
+    pushedUpTo = newest;
+    if (relayOk !== true) console.log(`relay: sending live data to ${RELAY}`);
+    relayOk = true;
+  } catch (e) {
+    if (relayOk !== false) console.log(`relay: cannot send to ${RELAY} (${e.message}); retrying every second`);
+    relayOk = false;
+  } finally { pushing = false; }
+}
+if (RELAY && PUSH_KEY) setInterval(relayPush, 1000);
+
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/' || url === '/index.html') {
@@ -94,5 +123,6 @@ process.on('SIGTERM', stop);
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Soundeet dashboard: http://127.0.0.1:${PORT}  (reading ${HOST}, view only)`);
+  console.log(RELAY && PUSH_KEY ? `relay to the web page: on (${RELAY})` : 'relay to the web page: off (no SOUNDEET_RELAY_URL / SOUNDEET_PUSH_KEY)');
   startPublisher();
 });
