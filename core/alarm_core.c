@@ -15,13 +15,17 @@
 enum { NORMAL, ACTIVE_UNACK, ACTIVE_ACK, CLEARED_UNACK, SUPPRESSED };
 static const char *sname[] = {"normal","ACTIVE-UNACK","active-acked","cleared-unack","suppressed"};
 static uint32_t last_seq[MAX_SENSORS], epoch_of[MAX_SENSORS];
-static int state[MAX_SENSORS], cause[MAX_SENSORS], first_out = -1;
+static int state[MAX_SENSORS], cause[MAX_SENSORS];
+/* First-out per incident. An incident is a cause sensor and its consequences from the
+   cause table, keyed by the cause (its root); first_of[root] is the earliest alarm in it,
+   or -1. So an unrelated earlier alarm no longer hides the root cause of a blackout. */
+static int first_of[MAX_SENSORS];
 static uint64_t since[MAX_SENSORS], last_high[MAX_SENSORS];
-#define STATE_MAGIC 0x53445332u /* "SDS2": state file layout version */
+#define STATE_MAGIC 0x53445333u /* "SDS3": state file layout version */
 typedef struct {
   uint32_t magic;
   uint64_t boot_time, mono_ns; /* which boot wrote it, and its monotonic time then */
-  int state[MAX_SENSORS], first_out;
+  int state[MAX_SENSORS], first_of[MAX_SENSORS];
   uint64_t since[MAX_SENSORS], last_high[MAX_SENSORS];
   uint32_t last_seq[MAX_SENSORS], epoch_of[MAX_SENSORS];
 } snap_t;
@@ -35,7 +39,7 @@ static void save(void) {
   /* write .tmp, flush it to disk, then rename: a crash or power cut leaves
      either the old list or the new one, never half a file */
   snap_t s = { STATE_MAGIC, boot_time(), mono_ns() };
-  memcpy(s.state, state, sizeof state); s.first_out = first_out;
+  memcpy(s.state, state, sizeof state); memcpy(s.first_of, first_of, sizeof first_of);
   memcpy(s.since, since, sizeof since); memcpy(s.last_high, last_high, sizeof last_high);
   memcpy(s.last_seq, last_seq, sizeof last_seq); memcpy(s.epoch_of, epoch_of, sizeof epoch_of);
   const char *why = NULL;
@@ -63,7 +67,7 @@ static int load(void) {
   int ok = read(fd, &s, sizeof s) == sizeof s && s.magic == STATE_MAGIC;
   close(fd);
   if (!ok) { printf("ignoring %s: unreadable or old format\n", STATE_FILE); return -1; }
-  memcpy(state, s.state, sizeof state); first_out = s.first_out;
+  memcpy(state, s.state, sizeof state); memcpy(first_of, s.first_of, sizeof first_of);
   memcpy(since, s.since, sizeof since); memcpy(last_high, s.last_high, sizeof last_high);
   memcpy(last_seq, s.last_seq, sizeof last_seq); memcpy(epoch_of, s.epoch_of, sizeof epoch_of);
   /* After a reboot the monotonic clock restarts and senders get new run ids, so saved
@@ -78,17 +82,22 @@ static int load(void) {
   int n = 0; for (int i = 0; i < MAX_SENSORS; i++) if (state[i] != NORMAL) n++;
   return n;
 }
-static int any_left(void) {
+static int root(int s) { return cause[s] >= 0 ? cause[s] : s; }
+static int has_members(int r) { /* only cause groups mark a first-out, not lone alarms */
+  for (int i = 0; i < MAX_SENSORS; i++) if (cause[i] == r) return 1;
+  return 0;
+}
+static int incident_open(int r) { /* anything in it still to show the operator */
   for (int i = 0; i < MAX_SENSORS; i++)
-    if (state[i] != NORMAL && state[i] != SUPPRESSED) return 1;
+    if (root(i) == r && state[i] != NORMAL && state[i] != SUPPRESSED) return 1;
   return 0;
 }
 static void show(void) {
-  if (!any_left()) first_out = -1;
+  for (int r = 0; r < MAX_SENSORS; r++) if (first_of[r] >= 0 && !incident_open(r)) first_of[r] = -1;
   printf("---- alarm list ----\n");
   for (int i = 0; i < MAX_SENSORS; i++) if (state[i] != NORMAL) {
     printf("sensor %2d  %-14s", i, sname[state[i]]);
-    if (i == first_out) printf(" << FIRST-OUT");
+    if (first_of[root(i)] == i && has_members(root(i))) printf(" << FIRST-OUT");
     if (state[i] == SUPPRESSED) printf(" (cause: sensor %d)", cause[i]);
     printf("\n");
   }
@@ -104,7 +113,8 @@ static void on_value(sd_alarm_t *m) {
   if (high && masked(s, m->t_ns)) { if (old == NORMAL) state[s] = SUPPRESSED; }
   else if (high && (old == NORMAL || old == CLEARED_UNACK || old == SUPPRESSED)) {
     state[s] = ACTIVE_UNACK; since[s] = m->t_ns;
-    if (first_out == -1 || m->t_ns < since[first_out]) first_out = s;
+    int r = root(s), f = first_of[r];
+    if (f < 0 || since[s] < since[f]) first_of[r] = s;
   } else if (!high && old == ACTIVE_UNACK) state[s] = CLEARED_UNACK;
   else if (!high && (old == ACTIVE_ACK || old == SUPPRESSED)) state[s] = NORMAL;
   if (state[s] != old) {
@@ -123,7 +133,7 @@ static void on_ack(int s) {
 }
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0); /* line-buffered, so log files fill as it runs and a kill loses nothing */
-  for (int i = 0; i < MAX_SENSORS; i++) cause[i] = -1;
+  for (int i = 0; i < MAX_SENSORS; i++) cause[i] = first_of[i] = -1;
   cause[1] = 2; for (int i = 11; i <= 14; i++) cause[i] = 10; /* blackout: 11-14 follow bus 10 */
   int n = load();
   name_attach_t *a = name_attach(NULL, CORE_NAME, 0);
