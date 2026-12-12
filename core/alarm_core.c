@@ -12,8 +12,12 @@
 #define SETTLE_NS 5000000000LL /* suppression holds 5 s after cause */
 #define STATE_DIR "/tmp"
 #define STATE_FILE STATE_DIR "/soundeet_state"
-enum { NORMAL, ACTIVE_UNACK, ACTIVE_ACK, CLEARED_UNACK, SUPPRESSED };
-static const char *sname[] = {"normal","ACTIVE-UNACK","active-acked","cleared-unack","suppressed"};
+/* UNVERIFIED*: was active before a reboot, no fresh reading since. A reboot is a gap in
+   observation, not proof the condition is still there or has gone; the first fresh
+   reading decides. The _ACK variant remembers the operator had already acknowledged. */
+enum { NORMAL, ACTIVE_UNACK, ACTIVE_ACK, CLEARED_UNACK, SUPPRESSED, UNVERIFIED, UNVERIFIED_ACK };
+static const char *sname[] = {"normal","ACTIVE-UNACK","active-acked","cleared-unack","suppressed",
+                              "UNVERIFIED-UNACK","unverified-acked"};
 static uint32_t last_seq[MAX_SENSORS], epoch_of[MAX_SENSORS];
 static int state[MAX_SENSORS], cause[MAX_SENSORS];
 /* First-out per incident. An incident is a cause sensor and its consequences from the
@@ -76,8 +80,14 @@ static int load(void) {
   if (s.boot_time != boot_time() || mono_ns() < s.mono_ns) {
     memset(since, 0, sizeof since); memset(last_high, 0, sizeof last_high);
     memset(last_seq, 0, sizeof last_seq); memset(epoch_of, 0, sizeof epoch_of);
-    printf("reboot since save (boot time %llu, now %llu): alarm times and sequence numbers reset\n",
-           (unsigned long long)s.boot_time, (unsigned long long)boot_time());
+    int u = 0;
+    for (int i = 0; i < MAX_SENSORS; i++) {
+      if (state[i] == ACTIVE_UNACK) { state[i] = UNVERIFIED; u++; }
+      else if (state[i] == ACTIVE_ACK) { state[i] = UNVERIFIED_ACK; u++; }
+    }
+    printf("reboot since save (boot time %llu, now %llu): alarm times and sequence numbers reset,"
+           " %d active alarms unverified until their sensors report\n",
+           (unsigned long long)s.boot_time, (unsigned long long)boot_time(), u);
   }
   int n = 0; for (int i = 0; i < MAX_SENSORS; i++) if (state[i] != NORMAL) n++;
   return n;
@@ -96,7 +106,7 @@ static void show(void) {
   for (int r = 0; r < MAX_SENSORS; r++) if (first_of[r] >= 0 && !incident_open(r)) first_of[r] = -1;
   printf("---- alarm list ----\n");
   for (int i = 0; i < MAX_SENSORS; i++) if (state[i] != NORMAL) {
-    printf("sensor %2d  %-14s", i, sname[state[i]]);
+    printf("sensor %2d  %-16s", i, sname[state[i]]);
     if (first_of[root(i)] == i && has_members(root(i))) printf(" << FIRST-OUT");
     if (state[i] == SUPPRESSED) printf(" (cause: sensor %d)", cause[i]);
     printf("\n");
@@ -110,7 +120,13 @@ static int masked(int s, uint64_t t) {
 static void on_value(sd_alarm_t *m) {
   int s = m->sensor, high = m->value >= SD_LIMIT, old = state[s];
   if (high) last_high[s] = m->t_ns;
-  if (high && masked(s, m->t_ns)) { if (old == NORMAL) state[s] = SUPPRESSED; }
+  if (old == UNVERIFIED || old == UNVERIFIED_ACK) { /* first reading after a reboot */
+    if (high) {
+      state[s] = old == UNVERIFIED ? ACTIVE_UNACK : ACTIVE_ACK; since[s] = m->t_ns;
+      if (first_of[root(s)] < 0) first_of[root(s)] = s;
+    } else state[s] = old == UNVERIFIED ? CLEARED_UNACK : NORMAL;
+  }
+  else if (high && masked(s, m->t_ns)) { if (old == NORMAL) state[s] = SUPPRESSED; }
   else if (high && (old == NORMAL || old == CLEARED_UNACK || old == SUPPRESSED)) {
     state[s] = ACTIVE_UNACK; since[s] = m->t_ns;
     int r = root(s), f = first_of[r];
@@ -126,6 +142,7 @@ static void on_ack(int s) {
   for (int i = 0; i < MAX_SENSORS; i++) if (s == 0xFFFF || s == i) {
     int old = state[i];
     if (old == ACTIVE_UNACK) state[i] = ACTIVE_ACK;
+    else if (old == UNVERIFIED) state[i] = UNVERIFIED_ACK;
     else if (old == CLEARED_UNACK) state[i] = NORMAL;
     if (state[i] != old) printf("operator ack sensor %d: %s -> %s\n", i, sname[old], sname[state[i]]);
   }
