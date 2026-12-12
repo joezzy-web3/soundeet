@@ -14,11 +14,11 @@ static uint64_t now_ns(void) {
 int main(int c, char **v) {
   setvbuf(stdout, NULL, _IOLBF, 0); /* line-buffered, so log files fill as it runs and a kill loses nothing */
   uint16_t id = c > 1 ? atoi(v[1]) : 1;
-  int coid = -1; uint32_t seq = 0;
+  int coid = -1; uint32_t seq = 0, run = sd_run_id();
   for (;;) {
     ++seq;
     int high = ((seq + id * 3) / 15) % 2;
-    sd_alarm_t m = { SD_ALARM, id, seq, now_ns(), high ? 80 : 20, (uint32_t)getpid() };
+    sd_alarm_t m = { SD_ALARM, id, seq, now_ns(), high ? 80 : 20, run };
     sd_ack_t ack;
     for (;;) { /* hold until the core confirms */
       if (coid == -1 && (coid = name_open(CORE_NAME, 0)) == -1) {

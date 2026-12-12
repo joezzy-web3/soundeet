@@ -17,7 +17,7 @@ int main(void) {
   struct sockaddr_in a = {0};
   a.sin_family = AF_INET; a.sin_port = htons(PORT); a.sin_addr.s_addr = htonl(INADDR_ANY);
   if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0) { perror("bind"); return 1; }
-  uint32_t seq[64] = {0}, epoch = getpid();
+  uint32_t seq[64] = {0}, epoch = sd_run_id();
   int coid = -1;
   printf("udp_gw pid %d listening on UDP %d\n", getpid(), PORT);
   for (;;) {

@@ -3,42 +3,78 @@
 #include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
+#include <sys/syspage.h>
 #include <sys/neutrino.h>
 #include <sys/dispatch.h>
 #include "soundeet.h"
 #define MAX_SENSORS 64
 #define SETTLE_NS 5000000000LL /* suppression holds 5 s after cause */
-#define STATE_FILE "/tmp/soundeet_state"
+#define STATE_DIR "/tmp"
+#define STATE_FILE STATE_DIR "/soundeet_state"
 enum { NORMAL, ACTIVE_UNACK, ACTIVE_ACK, CLEARED_UNACK, SUPPRESSED };
 static const char *sname[] = {"normal","ACTIVE-UNACK","active-acked","cleared-unack","suppressed"};
 static uint32_t last_seq[MAX_SENSORS], epoch_of[MAX_SENSORS];
 static int state[MAX_SENSORS], cause[MAX_SENSORS], first_out = -1;
 static uint64_t since[MAX_SENSORS], last_high[MAX_SENSORS];
+#define STATE_MAGIC 0x53445332u /* "SDS2": state file layout version */
 typedef struct {
+  uint32_t magic;
+  uint64_t boot_time, mono_ns; /* which boot wrote it, and its monotonic time then */
   int state[MAX_SENSORS], first_out;
   uint64_t since[MAX_SENSORS], last_high[MAX_SENSORS];
   uint32_t last_seq[MAX_SENSORS], epoch_of[MAX_SENSORS];
 } snap_t;
-static void save(void) { /* write to .tmp then rename, so a crash never leaves half a file */
-  snap_t s;
+static uint64_t boot_time(void) { return SYSPAGE_ENTRY(qtime)->boot_time; }
+static uint64_t mono_ns(void) {
+  struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000000ULL + t.tv_nsec;
+}
+static int save_failed;
+static void save(void) {
+  /* write .tmp, flush it to disk, then rename: a crash or power cut leaves
+     either the old list or the new one, never half a file */
+  snap_t s = { STATE_MAGIC, boot_time(), mono_ns() };
   memcpy(s.state, state, sizeof state); s.first_out = first_out;
   memcpy(s.since, since, sizeof since); memcpy(s.last_high, last_high, sizeof last_high);
   memcpy(s.last_seq, last_seq, sizeof last_seq); memcpy(s.epoch_of, epoch_of, sizeof epoch_of);
+  const char *why = NULL;
   int fd = open(STATE_FILE ".tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-  if (fd < 0) return;
-  int ok = write(fd, &s, sizeof s) == sizeof s;
-  close(fd);
-  if (ok) rename(STATE_FILE ".tmp", STATE_FILE);
+  if (fd < 0) why = "open";
+  else {
+    if (write(fd, &s, sizeof s) != sizeof s) why = "write";
+    else if (fsync(fd) != 0) why = "fsync";
+    if (close(fd) != 0 && !why) why = "close";
+    if (!why && rename(STATE_FILE ".tmp", STATE_FILE) != 0) why = "rename";
+  }
+  if (!why) { /* make the rename itself durable; not every filesystem supports this */
+    int d = open(STATE_DIR, O_RDONLY);
+    if (d >= 0) { fsync(d); close(d); }
+  }
+  if (why && !save_failed)
+    printf("WARNING: alarm list NOT saved to %s (%s: %s); a restart would lose it\n",
+           STATE_FILE, why, strerror(errno));
+  else if (!why && save_failed) printf("alarm list saving works again\n");
+  save_failed = why != NULL;
 }
 static int load(void) {
   snap_t s; int fd = open(STATE_FILE, O_RDONLY);
   if (fd < 0) return -1;
-  int ok = read(fd, &s, sizeof s) == sizeof s;
+  int ok = read(fd, &s, sizeof s) == sizeof s && s.magic == STATE_MAGIC;
   close(fd);
-  if (!ok) return -1;
+  if (!ok) { printf("ignoring %s: unreadable or old format\n", STATE_FILE); return -1; }
   memcpy(state, s.state, sizeof state); first_out = s.first_out;
   memcpy(since, s.since, sizeof since); memcpy(last_high, s.last_high, sizeof last_high);
   memcpy(last_seq, s.last_seq, sizeof last_seq); memcpy(epoch_of, s.epoch_of, sizeof epoch_of);
+  /* After a reboot the monotonic clock restarts and senders get new run ids, so saved
+     times and sequence numbers mean nothing: keep the alarms, drop the bookkeeping.
+     A changed boot time or a clock that went backwards both mean a reboot. */
+  if (s.boot_time != boot_time() || mono_ns() < s.mono_ns) {
+    memset(since, 0, sizeof since); memset(last_high, 0, sizeof last_high);
+    memset(last_seq, 0, sizeof last_seq); memset(epoch_of, 0, sizeof epoch_of);
+    printf("reboot since save (boot time %llu, now %llu): alarm times and sequence numbers reset\n",
+           (unsigned long long)s.boot_time, (unsigned long long)boot_time());
+  }
   int n = 0; for (int i = 0; i < MAX_SENSORS; i++) if (state[i] != NORMAL) n++;
   return n;
 }
