@@ -9,3 +9,4 @@ core/supervisor
 core/ack
 core/ack
 core/udp_gw
+core/sd_pub

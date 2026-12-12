@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soundeet · Engine room</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Lavender preset tokens, plus lime and indigo from the inspiration shot (board G) */
+:root {
+  --bg: #f8f6fc; --stage: #eeeaf6; --surface: #ffffff; --s2: #efeaf8; --border: #e2daf2; --bs: #cbbfe6;
+  --text: #2a2340; --muted: #6b6385; --accent: #6e4fc7; --ink: #ffffff; --lav: #b9acf0; --lavd: #8f7be6;
+  --lime: #d6f04a; --limeink: #2a3a00; --danger: #dc2626; --dangerbg: #fde8e8; --warning: #d97706;
+  --warnbg: #fdf0dc; --warnink: #9a5300;
+  --f: 'Lexend', system-ui, sans-serif; --m: 'DM Mono', ui-monospace, monospace;
+  --sh: 0 1px 2px rgba(42,35,64,0.05), 0 12px 32px rgba(42,35,64,0.07);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--stage); color: var(--text); font-family: var(--f); }
+.stage { padding: 28px; }
+.panel { max-width: 1240px; margin: 0 auto; background: var(--bg); border-radius: 36px; padding: 28px 32px 36px; display: flex; flex-direction: column; gap: 24px; }
+.card { background: var(--surface); border-radius: 28px; padding: 24px; box-shadow: var(--sh); display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+h1 { margin: 0; font-size: 60px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; }
+h2 { margin: 0; font-size: 21px; font-weight: 500; display: flex; align-items: center; gap: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; }
+.col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.mono { font-family: var(--m); }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; border-radius: 999px; font: 600 13px var(--f); white-space: nowrap; }
+.chip { height: 46px; display: inline-flex; align-items: center; gap: 8px; padding: 0 18px; border-radius: 999px; background: var(--surface); box-shadow: var(--sh); font-size: 15px; }
+.circ { flex: 0 0 auto; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.tile { background: var(--bg); border-radius: 18px; padding: 14px 14px 12px; display: flex; justify-content: space-between; gap: 8px; }
+.tile .n { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--surface); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+button { font-family: var(--f); cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.55; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.banner { border-radius: 20px; padding: 14px 18px; display: flex; gap: 12px; align-items: flex-start; font-size: 15px; }
+.banner b { font-weight: 600; }
+.banner.bad { background: var(--dangerbg); color: #8f1414; }
+.banner.warn { background: var(--warnbg); color: var(--warnink); }
+.alrow { display: flex; align-items: center; gap: 14px; padding: 12px 4px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.sid { width: 40px; height: 40px; border-radius: 12px; background: var(--bg); display: inline-flex; align-items: center; justify-content: center; font: 500 14px var(--m); flex: 0 0 auto; }
+.tag { align-self: flex-start; font: 500 11px var(--m); color: var(--limeink); background: var(--lime); padding: 3px 8px; border-radius: 999px; }
+.stale .live-dim { opacity: 0.55; }
+.blink { animation: sdblink 1s steps(2, start) infinite; }
+@keyframes sdblink { 50% { opacity: .45; } }
+.glow { animation: glow 1.6s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+@keyframes glow { 50% { opacity: .35; transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) { .blink, .glow { animation: none; } }
+@media (max-width: 640px) { .stage { padding: 10px; } .panel { padding: 18px 16px 24px; border-radius: 24px; } h1 { font-size: 40px; } }
+.empty { padding: 28px 8px 8px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="stage"><div class="panel" id="panel">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px">
+  <div style="display: flex; align-items: center; gap: 12px">
+    <div aria-hidden="true" style="width: 52px; height: 52px; border-radius: 16px; background: var(--text); display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
+    <span style="font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Soundeet</span>
+  </div>
+  <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+    <span style="height: 46px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 999px; border: 1.5px dashed var(--bs); font: 500 12px var(--m); color: var(--muted)">VIEW ONLY · DEMO, NOT CLASS-APPROVED</span>
+    <span class="chip" id="hostchip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span id="hosttext">QNX</span></span>
+  </div>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px">
+  <h1>Engine room</h1>
+  <span class="muted small" id="updated" aria-live="polite">Waiting for data…</span>
+</div>
+
+<div id="banners" style="display: flex; flex-direction: column; gap: 10px" aria-live="assertive"></div>
+
+<div class="row">
+  <!-- hero -->
+  <section class="card" style="flex: 1.15 1 360px; gap: 18px">
+    <h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Ship systems</h2>
+    <div style="display: flex; gap: 28px; align-items: center; flex-wrap: wrap" class="live-dim">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span class="circ" id="actcirc" style="width: 52px; height: 52px; background: var(--danger)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/></svg></span>
+        <div><div style="font-size: 44px; font-weight: 500; line-height: 1" id="actn">–</div><div class="small muted">to act on</div></div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span class="circ" style="width: 52px; height: 52px; background: var(--s2)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></span>
+        <div><div style="font-size: 44px; font-weight: 500; line-height: 1; color: var(--bs); text-decoration: line-through" id="naiven">–</div><div class="small muted">without Soundeet</div></div>
+      </div>
+    </div>
+    <svg viewBox="0 0 420 330" width="100%" role="img" id="cutaway" aria-label="Engine room cutaway" class="live-dim" style="display: block">
+      <path d="M16 70 H404 L384 262 Q372 300 330 304 H90 Q48 300 36 262 Z" fill="var(--s2)" stroke="var(--bs)" stroke-width="2"/>
+      <path d="M60 262 H360 Q350 292 326 294 H94 Q70 292 60 262 Z" fill="var(--lav)" fill-opacity="0.45"/>
+      <path d="M22 130 H398 M28 196 H392" stroke="var(--border)" stroke-width="2"/>
+      <rect x="150" y="140" width="130" height="92" rx="10" fill="#fff" stroke="var(--bs)" stroke-width="2"/>
+      <rect x="160" y="118" width="20" height="30" rx="4" fill="#fff" stroke="var(--bs)" stroke-width="2"/><rect x="190" y="118" width="20" height="30" rx="4" fill="#fff" stroke="var(--bs)" stroke-width="2"/><rect x="220" y="118" width="20" height="30" rx="4" fill="#fff" stroke="var(--bs)" stroke-width="2"/><rect x="250" y="118" width="20" height="30" rx="4" fill="#fff" stroke="var(--bs)" stroke-width="2"/>
+      <text x="215" y="196" text-anchor="middle" font-family="Lexend, sans-serif" font-size="12" fill="var(--muted)">Main engine</text>
+      <g id="genbox"><rect x="44" y="84" width="86" height="40" rx="8" fill="#fff" stroke="var(--bs)" stroke-width="2"/><circle cx="64" cy="104" r="11" fill="none" stroke="var(--bs)" stroke-width="2"/><path d="M60 104 l4-6 v12 l4-6" fill="none" stroke="var(--bs)" stroke-width="1.6"/><text x="82" y="108" font-family="Lexend, sans-serif" font-size="11" fill="var(--muted)">Gen</text></g>
+      <rect x="300" y="206" width="70" height="44" rx="8" fill="#fff" stroke="var(--bs)" stroke-width="2"/><text x="335" y="232" text-anchor="middle" font-family="Lexend, sans-serif" font-size="11" fill="var(--muted)">FO tank</text>
+      <circle cx="104" cy="168" r="16" fill="#fff" stroke="var(--bs)" stroke-width="2"/><path d="M96 168 h16 M104 160 v16" stroke="var(--bs)" stroke-width="2"/>
+      <rect x="300" y="140" width="56" height="44" rx="8" fill="#fff" stroke="var(--bs)" stroke-width="2"/><path d="M308 162 h40 M308 152 h40 M308 172 h40" stroke="var(--border)" stroke-width="2"/>
+      <path d="M372 84 h22 v34 h-22 z" fill="#fff" stroke="var(--bs)" stroke-width="2"/><path d="M383 118 v20" stroke="var(--bs)" stroke-width="3"/>
+      <g id="links"></g>
+      <g id="dots"></g>
+    </svg>
+    <div style="background: var(--s2); border-radius: 24px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap">
+        <div style="display: flex; align-items: center; gap: 12px; min-width: 0">
+          <span class="circ" style="width: 44px; height: 44px; background: var(--surface)" id="statusic"></span>
+          <div style="min-width: 0"><div style="font-weight: 600; font-size: 16px" id="statustitle">Connecting…</div><div class="small muted" id="statussub"></div></div>
+        </div>
+        <span class="pill" id="corepill" style="background: var(--s2); color: var(--muted)">No data</span>
+      </div>
+      <svg viewBox="0 0 400 50" width="100%" height="44" preserveAspectRatio="none" aria-hidden="true"><path id="beat" d="M0,25 H400" fill="none" stroke="var(--muted)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    </div>
+    <div style="display: flex; gap: 12px">
+      <button disabled title="Acknowledging from the dashboard comes in step 2" style="flex: 1 1 auto; height: 58px; border-radius: 999px; border: 0; background: var(--accent); color: var(--ink); font-weight: 600; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 10px"><span id="ackbtn">Acknowledge</span><span class="small" style="font-weight: 400">· next step</span></button>
+      <button disabled aria-label="Crash the core (demo, comes in step 3)" title="Crash-the-core demo comes in step 3" style="flex: 0 0 58px; height: 58px; border-radius: 50%; border: 0; background: var(--danger); display: inline-flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>
+    </div>
+  </section>
+
+  <div class="col" style="flex: 1 1 340px">
+    <section class="card live-dim">
+      <h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>Incident</h2>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px" id="tiles"></div>
+      <div style="display: flex; flex-direction: column; gap: 8px"><div style="font-size: 14px" id="mixlabel">Alarm mix</div><div style="display: flex; gap: 4px" id="mix"></div>
+        <div class="legend"><span><i class="sw" style="background: var(--danger)"></i>needs action</span><span><i class="sw" style="background: var(--warning)"></i>cleared, unacked</span><span><i class="sw" style="background: var(--warnbg); outline: 1px solid var(--warning)"></i>acked, still on</span><span><i class="sw" style="background: var(--lav)"></i>held back</span></div></div>
+    </section>
+    <section class="card live-dim">
+      <h2>Sensor activity</h2>
+      <div class="small muted">One cell per 0.5 s, newest on the right</div>
+      <div style="display: flex; flex-direction: column; gap: 5px" id="heat"></div>
+      <div class="legend"><span><i class="sw" style="background: var(--danger)"></i>alarm</span><span><i class="sw" style="background: var(--warnbg); outline: 1px solid var(--warning)"></i>acked</span><span><i class="sw" style="background: var(--lav)"></i>held back</span><span><i class="sw" style="background: var(--warning)"></i>cleared, unacked</span><span><i class="sw" style="background: var(--s2)"></i>normal</span><span><i class="sw" style="background: repeating-linear-gradient(45deg, var(--bs) 0 2px, transparent 2px 5px)"></i>no reading</span></div>
+    </section>
+  </div>
+
+  <div class="col" style="flex: 1 1 300px">
+    <section class="card live-dim">
+      <h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Bus voltage</h2>
+      <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap"><span style="font-size: 52px; font-weight: 500; line-height: 1" id="vnum">–</span><span class="small muted" id="vlab">sensor 10</span></div>
+      <div style="display: flex; justify-content: space-between" class="mono small muted"><span>−13 s</span><span>now</span></div>
+      <div style="display: flex; align-items: flex-end; gap: 3px; height: 84px" id="vbars" role="img" aria-label="Bus voltage over the last 13 seconds"></div>
+    </section>
+    <section class="card live-dim">
+      <h2>Alarm events</h2>
+      <div class="legend"><span><i class="sw" style="background: var(--danger)"></i>raised</span><span><i class="sw" style="background: var(--lav)"></i>held back</span><span><i class="sw" style="background: var(--bs)"></i>acked / cleared</span></div>
+      <div id="events"></div>
+      <div style="display: flex; justify-content: space-between" class="mono small muted"><span>−13 s</span><span>now</span></div>
+    </section>
+  </div>
+</div>
+
+<section class="card live-dim" style="gap: 0">
+  <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px"><h2>Alarm list</h2><span class="small muted" id="listnote"></span></div>
+  <div id="list"><div class="empty">Waiting for the Alarm Core…</div></div>
+</section>
+
+</div></div>
+
+<script>
+'use strict';
+// State numbers from alarm_core.c
+const NORMAL = 0, ACT = 1, ACTACK = 2, CLR = 3, SUP = 4, UNV = 5, UNVACK = 6;
+const F_FIRST = 1, F_SILENT = 2, F_KNOWN = 4, F_VALUE = 8, F_HIGH = 16;
+const NAMES = { 1: 'Test sensor A', 2: 'Test sensor B', 10: 'Main bus voltage', 11: 'LO pressure low',
+  12: 'Jacket water temp high', 13: 'FO pressure low', 14: 'Steering gear power', 15: 'Bilge level, engine room' };
+const name = (id) => NAMES[id] || `Sensor ${id}`;
+const NEEDS = (s) => s === ACT || s === CLR || s === UNV;      // operator must acknowledge
+const ON_ACKED = (s) => s === ACTACK || s === UNVACK;
+const STALE_MS = 2000, BUCKET = 500, NB = 27;
+
+let snaps = [];        // recent snapshots from sd_pub, oldest first
+let link = { up: false, why: 'connecting' };
+let lastRx = 0, pidSeen = null, restart = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour12: false });
+const rowsOf = (snap) => (snap && snap.rows ? snap.rows.map(([id, state, flags, cause, value]) => ({ id, state, flags, cause, value })) : []);
+const lastCore = () => { for (let i = snaps.length - 1; i >= 0; i--) if (snaps[i].core) return snaps[i]; return null; };
+
+function onSnap(s) {
+  snaps.push(s); if (snaps.length > 200) snaps.shift();
+  lastRx = Date.now();
+  if (s.core) {
+    if (pidSeen !== null && s.pid !== pidSeen) restart = { from: pidSeen, to: s.pid, at: Date.now() };
+    pidSeen = s.pid;
+  }
+  render();
+}
+
+function stateStyle(st, flags) {
+  if (st === ACT || st === UNV) return { lab: st === UNV ? '? Unverified · unacked' : '▲ Active · unacked', bg: 'var(--dangerbg)', fg: 'var(--danger)', blink: true };
+  if (st === CLR) return { lab: '▽ Cleared · unacked', bg: 'var(--warnbg)', fg: 'var(--warnink)' };
+  if (st === ACTACK) return { lab: '■ Acked · still on', bg: 'var(--warnbg)', fg: 'var(--warnink)' };
+  if (st === UNVACK) return { lab: '? Unverified · acked', bg: 'var(--warnbg)', fg: 'var(--warnink)' };
+  if (st === SUP) return { lab: '○ Held back', bg: 'var(--s2)', fg: 'var(--muted)' };
+  if (flags & F_SILENT) return { lab: '… Not reporting', bg: 'var(--s2)', fg: 'var(--muted)' };
+  return { lab: 'Normal', bg: 'var(--s2)', fg: 'var(--muted)' };
+}
+function cellColor(r) {
+  if (!r) return 'repeating-linear-gradient(45deg, var(--bs) 0 2px, transparent 2px 5px)';
+  if (r.state === ACT || r.state === UNV) return 'var(--danger)';
+  if (r.state === CLR) return 'var(--warning)';
+  if (r.state === ACTACK || r.state === UNVACK) return 'var(--warnbg)';
+  if (r.state === SUP) return 'var(--lav)';
+  if (r.flags & F_SILENT) return 'repeating-linear-gradient(45deg, var(--bs) 0 2px, transparent 2px 5px)';
+  return 'var(--s2)';
+}
+
+// One snapshot per 0.5 s bucket, last NB buckets ending now; null where nothing came in.
+function buckets() {
+  const now = Math.floor(Date.now() / BUCKET);
+  const out = new Array(NB).fill(null);
+  for (const s of snaps) {
+    const k = NB - 1 - (now - Math.floor(s.rx / BUCKET));
+    if (k >= 0 && k < NB) out[k] = s;
+  }
+  return out;
+}
+
+function render() {
+  const now = Date.now();
+  const latest = snaps[snaps.length - 1];
+  const fresh = link.up && latest && now - lastRx < STALE_MS;
+  const coreUp = fresh && latest.core;
+  const shown = lastCore();                 // the last list the core gave us
+  const rows = rowsOf(shown);
+  $('panel').classList.toggle('stale', !coreUp && !!shown);
+
+  // banners: never colour alone, always words
+  const b = [];
+  if (!fresh) b.push(['bad', `<b>No live data from QNX.</b> ${shown ? `Showing the last alarm list, from ${fmtTime(shown.rx)}.` : ''} ${esc(link.why || '')}`]);
+  else if (!latest.core) b.push(['bad', `<b>The Alarm Core is not answering.</b> The supervisor restarts it and it reloads its list from disk. Showing its last list, from ${shown ? fmtTime(shown.rx) : '—'}.`]);
+  if (coreUp && latest.saveOk === 0) b.push(['warn', '<b>The core cannot save its alarm list.</b> A restart now would lose it.']);
+  $('banners').innerHTML = b.map(([k, t]) => `<div class="banner ${k}" role="alert"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="flex: 0 0 auto; margin-top: 1px"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18v.5"/></svg><span>${t}</span></div>`).join('');
+  $('updated').textContent = shown ? `${coreUp ? 'Live' : 'Last list'} · ${fmtTime(shown.rx)}` : 'Waiting for data…';
+
+  // counts
+  const act = rows.filter((r) => NEEDS(r.state)).length;
+  const acked = rows.filter((r) => ON_ACKED(r.state)).length;
+  const held = rows.filter((r) => r.state === SUP).length;
+  const silent = rows.filter((r) => r.flags & F_SILENT).length;
+  const naive = rows.filter((r) => r.state !== NORMAL).length;
+  const red = rows.filter((r) => r.state === ACT || r.state === UNV).length;
+  const clr = rows.filter((r) => r.state === CLR).length;
+  $('actn').textContent = shown ? act : '–';
+  $('naiven').textContent = shown ? naive : '–';
+  $('actcirc').style.background = act ? 'var(--danger)' : 'var(--s2)';
+  $('ackbtn').textContent = act ? `Acknowledge ${act} shown` : 'Acknowledge';
+
+  const tile = (n, unit, lab, color, icon) => `<div class="tile"><div><div class="n" style="color: ${color}">${n}<span style="font-size: 13px; font-weight: 400; color: var(--muted)"> ${unit}</span></div><div class="small muted" style="font-size: 12px">${lab}</div></div><span class="ic" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span></div>`;
+  const pl = (n, a, b) => (n === 1 ? a : b);
+  $('tiles').innerHTML =
+    tile(act, pl(act, 'alarm', 'alarms'), 'need action now', act ? 'var(--danger)' : 'var(--text)', '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>') +
+    tile(acked, pl(acked, 'alarm', 'alarms'), 'acked, still on', acked ? 'var(--warnink)' : 'var(--text)', '<path d="m5 12 5 5 9-10"/>') +
+    tile(held, pl(held, 'alarm', 'alarms'), 'held back by cause', held ? 'var(--accent)' : 'var(--text)', '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>') +
+    tile(silent, pl(silent, 'sensor', 'sensors'), 'not reporting', silent ? 'var(--danger)' : 'var(--text)', '<path d="M3 12h4l3-8 4 16 3-8h4"/>');
+  $('mixlabel').textContent = `Alarm mix · ${naive} not normal`;
+  const segs = [[red, 'var(--danger)'], [clr, 'var(--warning)'], [acked, 'var(--warnbg)'], [held, 'var(--lav)']].filter(([n]) => n);
+  $('mix').innerHTML = segs.length ? segs.map(([n, c]) => `<span style="flex: ${n} 1 0; height: 30px; border-radius: 8px; background: ${c}"></span>`).join('')
+    : '<span style="flex: 1; height: 30px; border-radius: 8px; background: var(--s2)"></span>';
+
+  // status card
+  const fo = rows.filter((r) => r.flags & F_FIRST);
+  const heldBy = (id) => rows.filter((r) => r.state === SUP && r.cause === id).length;
+  let title, sub, icon = '<path d="m5 12 5 5 9-10"/>', icol = 'var(--accent)';
+  if (!fresh) { title = 'No data from QNX'; sub = 'Is the VM up? See the note above.'; icon = '<path d="M18 6 6 18M6 6l12 12"/>'; icol = 'var(--muted)'; }
+  else if (!latest.core) { title = 'Alarm Core not answering'; sub = 'Supervisor is restarting it'; icon = '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'; icol = 'var(--danger)'; }
+  else if (fo.length) {
+    const f = fo[0]; const h = heldBy(f.id);
+    title = `Incident: ${name(f.id).toLowerCase()} went first`;
+    sub = `Sensor ${f.id} first-out · ${h} held back${fo.length > 1 ? ` · ${fo.length} incidents open` : ''}`;
+    icon = '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'; icol = 'var(--danger)';
+  } else if (act) { title = `${act} ${pl(act, 'alarm needs', 'alarms need')} action`; sub = 'No cause group involved'; icon = '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>'; icol = 'var(--danger)'; }
+  else { title = 'All quiet'; sub = naive ? `${naive} acked or held back` : 'Every sensor normal'; }
+  if (restart && now - restart.at < 15000 && coreUp) sub = `Core restarted (pid ${restart.from} → ${restart.to}) · alarm list restored from disk`;
+  $('statustitle').textContent = title; $('statussub').textContent = sub;
+  $('statusic').innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${icol}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`;
+  const cp = $('corepill');
+  if (coreUp) { cp.textContent = 'Core live'; cp.style.background = 'var(--lime)'; cp.style.color = 'var(--limeink)'; }
+  else if (fresh) { cp.textContent = 'Core down'; cp.style.background = 'var(--danger)'; cp.style.color = '#fff'; }
+  else { cp.textContent = 'No data'; cp.style.background = 'var(--surface)'; cp.style.color = 'var(--muted)'; }
+
+  // heartbeat: one beat a second while the core answers, flat while it does not
+  const bk = buckets(); let d = 'M0,25', x = 0; const w = 400 / NB;
+  bk.forEach((s, i) => {
+    const beat = s && s.core && (Math.floor(s.rx / BUCKET) % 2 === 0);
+    const x0 = i * w;
+    if (beat) d += ` H${(x0 + w * 0.15).toFixed(1)} L${(x0 + w * 0.35).toFixed(1)},6 L${(x0 + w * 0.6).toFixed(1)},44 L${(x0 + w * 0.8).toFixed(1)},25`;
+    x = x0 + w;
+  });
+  d += ` H${x}`;
+  $('beat').setAttribute('d', d);
+  $('beat').setAttribute('stroke', coreUp ? 'var(--muted)' : 'var(--danger)');
+
+  renderCutaway(rows);
+  renderHeat(bk, rows);
+  renderVoltage(bk, shown);
+  renderEvents(bk);
+  renderList(rows, coreUp, shown);
+}
+
+const SPOTS = { 10: [86, 124, 'Bus voltage', 44, 78, 'start'], 11: [104, 168, 'LO', 126, 172, 'start'], 13: [215, 232, 'FO', 224, 248, 'start'],
+  12: [328, 162, 'Cooling', 300, 134, 'start'], 14: [383, 101, 'Steer', 398, 64, 'end'], 15: [210, 280, 'Bilge', 230, 284, 'start'] };
+function renderCutaway(rows) {
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  let dots = '', label = [];
+  for (const [id, [x, y, lab, lx, ly, anchor]] of Object.entries(SPOTS)) {
+    const r = by[id]; const st = r ? r.state : NORMAL; const silent = r && (r.flags & F_SILENT);
+    let c = '#9fd36b', ring = '';
+    if (st === ACT || st === UNV) { c = 'var(--danger)'; ring = `<circle class="glow" cx="${x}" cy="${y}" r="13" fill="var(--danger)" fill-opacity="0.25"/>`; }
+    else if (st === CLR) c = 'var(--warning)';
+    else if (st === ACTACK || st === UNVACK) c = 'var(--warnink)';
+    else if (st === SUP) c = 'var(--lavd)';
+    else if (silent || !r) c = 'var(--bs)';
+    if (silent) ring += `<circle cx="${x}" cy="${y}" r="11" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+    dots += `${ring}<circle cx="${x}" cy="${y}" r="6" fill="${c}" stroke="#fff" stroke-width="2"/><text x="${lx}" y="${ly}" text-anchor="${anchor}" font-family="DM Mono, monospace" font-size="10.5" fill="var(--text)">${id} · ${lab}${silent ? ' ?' : ''}</text>`;
+    label.push(`sensor ${id} ${stateStyle(st, r ? r.flags : 0).lab.replace(/^\W+/, '')}`);
+  }
+  $('dots').innerHTML = dots;
+  const genBad = by[10] && by[10].state !== NORMAL;
+  $('genbox').querySelectorAll('rect,circle,path').forEach((e) => e.setAttribute('stroke', genBad ? 'var(--danger)' : 'var(--bs)'));
+  $('genbox').querySelector('text').setAttribute('fill', genBad ? 'var(--danger)' : 'var(--muted)');
+  $('links').innerHTML = [11, 12, 13, 14].filter((id) => by[id] && by[id].state === SUP && by[id].cause === 10).map((id) => {
+    const [x, y] = SPOTS[id];
+    return `<path d="M86 124 Q${(86 + x) / 2} ${Math.min(124, y) - 30} ${x} ${y}" fill="none" stroke="var(--danger)" stroke-opacity="0.5" stroke-width="1.6" stroke-dasharray="4 5"/>`;
+  }).join('');
+  $('cutaway').setAttribute('aria-label', 'Engine room cutaway: ' + label.join(', '));
+}
+
+function renderHeat(bk, rows) {
+  const ids = [...new Set([...rows.filter((r) => r.flags & F_KNOWN || r.state).map((r) => r.id)])].sort((a, b) => a - b);
+  if (!ids.length) { $('heat').innerHTML = '<div class="small muted">No sensors seen yet.</div>'; return; }
+  $('heat').innerHTML = ids.map((id) => {
+    const cells = bk.map((s) => {
+      const r = s && s.core ? rowsOf(s).find((q) => q.id === id) || { state: NORMAL, flags: 0 } : null;
+      const outline = r && (r.state === ACTACK || r.state === UNVACK) ? 'outline: 1px solid var(--warning); outline-offset: -1px;' : '';
+      return `<span style="flex: 1 1 0; height: 16px; border-radius: 4px; background: ${cellColor(r)}; ${outline}"></span>`;
+    }).join('');
+    return `<div style="display: flex; align-items: center; gap: 8px"><span class="mono" style="width: 20px; font-size: 11px; color: var(--muted)">${id}</span><div style="flex: 1 1 auto; display: flex; gap: 3px">${cells}</div></div>`;
+  }).join('');
+}
+
+function renderVoltage(bk, shown) {
+  const limit = shown ? shown.limit : 50;
+  const r10 = rowsOf(shown).find((r) => r.id === 10);
+  const has = r10 && (r10.flags & F_VALUE);
+  $('vnum').textContent = has ? r10.value : '–';
+  $('vnum').style.color = has && r10.value >= limit ? 'var(--danger)' : 'var(--text)';
+  $('vlab').textContent = !r10 ? 'sensor 10 · no reading yet' : (r10.flags & F_SILENT) ? `last reading · sensor 10 not reporting` : `reading · limit ${limit} · sensor 10`;
+  $('vbars').innerHTML = bk.map((s) => {
+    const r = s && s.core ? rowsOf(s).find((q) => q.id === 10) : null;
+    if (!r || !(r.flags & F_VALUE)) return '<span style="flex: 1 1 0; height: 4px; border-radius: 3px; background: var(--border)"></span>';
+    const h = Math.max(4, Math.min(84, Math.round(r.value * 0.9)));
+    return `<span style="flex: 1 1 0; height: ${h}px; border-radius: 3px; background: ${r.value >= limit ? 'var(--danger)' : 'var(--lav)'}"></span>`;
+  }).join('');
+}
+
+function renderEvents(bk) {
+  const W = 300, H = 120, bw = W / NB;
+  let prev = null; const ev = [];
+  for (const s of bk) {
+    const cur = s && s.core ? Object.fromEntries(rowsOf(s).map((r) => [r.id, r.state])) : null;
+    let raised = 0, held = 0, other = 0;
+    if (cur && prev) {
+      for (const id of new Set([...Object.keys(cur), ...Object.keys(prev)])) {
+        const a = prev[id] ?? NORMAL, b = cur[id] ?? NORMAL;
+        if (a === b) continue;
+        if (b === ACT || b === UNV) raised++; else if (b === SUP) held++; else other++;
+      }
+    }
+    ev.push([raised, held, other]);
+    if (cur) prev = cur;
+  }
+  const max = Math.max(1, ...ev.map((e) => e[0] + e[1] + e[2]));
+  const unit = Math.min(24, (H - 30) / max);
+  let out = `<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="var(--border)" stroke-width="2"/>`;
+  let peak = -1, pv = 0;
+  ev.forEach(([a, h, o], i) => {
+    let y = H; const x = (i * bw + 1.5).toFixed(1), w = (bw - 3).toFixed(1);
+    for (const [n, c] of [[o, 'var(--bs)'], [h, 'var(--lav)'], [a, 'var(--danger)']]) {
+      if (!n) continue; y -= n * unit;
+      out += `<rect x="${x}" y="${y.toFixed(1)}" width="${w}" height="${(n * unit).toFixed(1)}" rx="4" fill="${c}"/>`;
+    }
+    if (a + h + o > pv) { pv = a + h + o; peak = i; }
+  });
+  if (peak >= 0) {
+    const [a, h] = ev[peak]; const cx = peak * bw + bw / 2; const tx = Math.min(W - 58, Math.max(58, cx));
+    const secs = ((NB - 1 - peak) * BUCKET / 1000).toFixed(1);
+    const txt = h ? `−${secs}s · ${h} held` : `−${secs}s · ${a ? a + ' raised' : pv + ' changed'}`;
+    out += `<rect x="${(peak * bw - 1).toFixed(1)}" y="${(H - pv * unit - 3).toFixed(1)}" width="${(bw + 2).toFixed(1)}" height="${(pv * unit + 3).toFixed(1)}" rx="6" fill="none" stroke="var(--text)" stroke-width="2"/>`;
+    out += `<rect x="${tx - 56}" y="2" width="112" height="22" rx="7" fill="var(--text)"/><text x="${tx}" y="17" text-anchor="middle" font-family="DM Mono, monospace" font-size="10.5" fill="#fff">${txt}</text>`;
+  }
+  $('events').innerHTML = `<svg viewBox="0 0 ${W} ${H + 2}" width="100%" role="img" aria-label="Alarm state changes per half second, last 13 seconds" style="display: block">${out}</svg>`;
+}
+
+function renderList(rows, coreUp, shown) {
+  const list = rows.filter((r) => r.state !== NORMAL || (r.flags & F_SILENT));
+  const rank = (r) => (NEEDS(r.state) ? 0 : ON_ACKED(r.state) ? 1 : r.state === SUP ? 2 : 3);
+  list.sort((a, b) => rank(a) - rank(b) || ((b.flags & F_FIRST) - (a.flags & F_FIRST)) || a.id - b.id);
+  $('listnote').textContent = !shown ? '' : `${list.length} not normal · ${coreUp ? 'live from the QNX core' : 'last known list'}`;
+  if (!shown) return;
+  if (!list.length) { $('list').innerHTML = '<div class="empty">All sensors normal. Nothing to show.</div>'; return; }
+  $('list').innerHTML = list.map((r) => {
+    const s = stateStyle(r.state, r.flags);
+    const first = r.flags & F_FIRST;
+    const notes = [];
+    if (first) notes.push(`<span class="tag">FIRST-OUT${r.id === 10 ? ' · blackout' : ''}</span>`);
+    else if (r.state === SUP) notes.push(`<span class="small muted">held back by ${r.cause}</span>`);
+    else if (r.state === UNV || r.state === UNVACK) notes.push('<span class="small muted">was on before a reboot, waiting for a fresh reading</span>');
+    if (r.flags & F_SILENT) notes.push('<span class="small" style="color: var(--danger); font-weight: 600">!! not reporting</span>');
+    const strong = NEEDS(r.state);
+    return `<div class="alrow"><span class="sid">${r.id}</span>
+<div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: ${strong ? 600 : 400}; color: ${r.state === SUP ? 'var(--muted)' : 'var(--text)'}">${esc(name(r.id))}</span>${notes.join('')}</div>
+<span class="pill${s.blink && coreUp ? ' blink' : ''}" style="background: ${s.bg}; color: ${s.fg}">${s.lab}</span></div>`;
+  }).join('');
+}
+
+function connect() {
+  const es = new EventSource('/events');
+  es.addEventListener('hello', (e) => {
+    const h = JSON.parse(e.data);
+    $('hosttext').textContent = `QNX ${h.host}`;
+    link = h.link; snaps = h.history || [];
+    if (snaps.length) { lastRx = snaps[snaps.length - 1].rx; const c = lastCore(); pidSeen = c ? c.pid : null; }
+    render();
+  });
+  es.addEventListener('snap', (e) => onSnap(JSON.parse(e.data)));
+  es.addEventListener('link', (e) => { link = JSON.parse(e.data); render(); });
+  es.onerror = () => { link = { up: false, why: 'The dashboard server is not running (node dashboard/server.js).' }; render(); };
+}
+setInterval(render, 500);   // keeps charts moving and notices silence
+connect();
+</script>
+</body>
+</html>

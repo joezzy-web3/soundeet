@@ -8,7 +8,7 @@
 #include <sys/neutrino.h>
 #include <sys/dispatch.h>
 #include "soundeet.h"
-#define MAX_SENSORS 64
+#define MAX_SENSORS SD_MAX_SENSORS
 #define SETTLE_NS 5000000000LL /* suppression holds 5 s after cause */
 #define SILENT_NS 5000000000LL /* sensors report every 1 s; 5 s of nothing means it is not reporting */
 #define TICK_PULSE (_PULSE_CODE_MINAVAIL + 1)
@@ -33,6 +33,10 @@ static uint64_t since[MAX_SENSORS], last_high[MAX_SENSORS];
    that dies while the core is down or across a reboot is still caught. */
 static uint8_t known[MAX_SENSORS], silent[MAX_SENSORS];
 static uint64_t last_rx[MAX_SENSORS];
+/* Last reading per sensor, for the dashboard only. Not saved: after a restart a
+   sensor shows no value until it reports again. */
+static int32_t last_val[MAX_SENSORS];
+static uint8_t has_val[MAX_SENSORS];
 #define STATE_MAGIC 0x53445334u /* "SDS4": state file layout version */
 typedef struct {
   uint32_t magic;
@@ -125,6 +129,18 @@ static void show(void) {
   }
   printf("--------------------\n");
 }
+static void get_list(sd_list_t *l) {
+  memset(l, 0, sizeof *l);
+  l->pid = getpid(); l->save_ok = !save_failed; l->limit = SD_LIMIT; l->n = MAX_SENSORS;
+  for (int i = 0; i < MAX_SENSORS; i++) {
+    sd_row_t *r = &l->row[i];
+    int rt = root(i);
+    r->state = state[i]; r->cause = cause[i]; r->value = last_val[i];
+    r->flags = (first_of[rt] == i && has_members(rt) && incident_open(rt) ? SD_F_FIRSTOUT : 0)
+             | (silent[i] ? SD_F_SILENT : 0) | (known[i] ? SD_F_KNOWN : 0)
+             | (has_val[i] ? SD_F_VALUE : 0) | (has_val[i] && last_val[i] >= SD_LIMIT ? SD_F_HIGH : 0);
+  }
+}
 static void check_silent(void) { /* runs every second */
   uint64_t now = mono_ns(); int changed = 0;
   for (int i = 0; i < MAX_SENSORS; i++)
@@ -194,6 +210,7 @@ int main(void) {
     if (rcvid == 0) { if (u.pulse.code == TICK_PULSE) check_silent(); continue; }
     if (rcvid < 0) continue;
     if (u.type == _IO_CONNECT) { MsgReply(rcvid, EOK, NULL, 0); continue; }
+    if (u.type == SD_GET_LIST) { sd_list_t l; get_list(&l); MsgReply(rcvid, EOK, &l, sizeof l); continue; }
     if (u.type == SD_OP_ACK) { on_ack(u.op.sensor); save(); MsgReply(rcvid, EOK, NULL, 0); continue; }
     if (u.type != SD_ALARM || u.al.sensor >= MAX_SENSORS) { MsgError(rcvid, ENOSYS); continue; }
     sd_alarm_t *m = &u.al;
@@ -202,7 +219,7 @@ int main(void) {
     if (back) printf("sensor %d: reporting again\n", s);
     if (m->epoch != epoch_of[m->sensor]) { epoch_of[m->sensor] = m->epoch; last_seq[m->sensor] = 0; }
     sd_ack_t ack = { m->seq, m->seq <= last_seq[m->sensor] };
-    if (!ack.dup) { last_seq[m->sensor] = m->seq; on_value(m); save(); }
+    if (!ack.dup) { last_seq[m->sensor] = m->seq; last_val[s] = m->value; has_val[s] = 1; on_value(m); save(); }
     if (back && state[s] == before) show(); /* on_value shows the list only on a state change */
     MsgReply(rcvid, EOK, &ack, sizeof ack);
   }

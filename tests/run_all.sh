@@ -14,7 +14,7 @@ SOUNDEET_QNX=${SOUNDEET_QNX:-qnxuser@192.168.122.10}
 QNX_SDP_ENV=${QNX_SDP_ENV:-$HOME/qnx800/qnxsdp-env.sh}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 W=$(mktemp -d)
-PROGS="alarm_core sensor ack supervisor udp_gw"
+PROGS="alarm_core sensor ack supervisor udp_gw sd_pub"
 pass=0; fail=0; failed=()
 
 q() { ssh -o BatchMode=yes -o ConnectTimeout=5 "$SOUNDEET_QNX" "$@" 2> >(grep -v '^\*\*' >&2); }
@@ -23,7 +23,7 @@ q() { ssh -o BatchMode=yes -o ConnectTimeout=5 "$SOUNDEET_QNX" "$@" 2> >(grep -v
 LIST='u=$(id -un); for f in /proc/[0-9]*/as; do p=${f#/proc/}; p=${p%/as};
   ls -l $f 2>/dev/null | grep -q " $u " || continue
   set -- $(pidin -p $p -f an 2>/dev/null | tail -n +2); n=${2:-}
-  case "$n" in *tmp/supervisor|*tmp/alarm_core|*tmp/sensor|*tmp/udp_gw) echo "$p $n";; esac; done'
+  case "$n" in *tmp/supervisor|*tmp/alarm_core|*tmp/sensor|*tmp/udp_gw|*tmp/sd_pub) echo "$p $n";; esac; done'
 # Stops them, supervisor first so it cannot restart the others.
 STOP="$LIST"' > /tmp/sd_list; for p in $(grep tmp/supervisor /tmp/sd_list | cut -d" " -f1); do kill $p; done
   sleep 0.5; for p in $(cut -d" " -f1 /tmp/sd_list); do kill $p 2>/dev/null; done; sleep 1; rm -f /tmp/sd_list'
@@ -53,7 +53,7 @@ if [ "${1:-}" = "--stop" ]; then
 echo "== build"
 source "$QNX_SDP_ENV" >/dev/null || { echo "cannot source $QNX_SDP_ENV"; exit 2; }
 cd "$ROOT/core" || exit 2
-for p in alarm_core sensor ack supervisor; do
+for p in alarm_core sensor ack supervisor sd_pub; do
   qcc -Vgcc_ntox86_64 -Wall -o $p $p.c || { echo "build failed: $p"; exit 2; }; done
 qcc -Vgcc_ntox86_64 -Wall -o udp_gw udp_gw.c -lsocket || { echo "build failed: udp_gw"; exit 2; }
 
