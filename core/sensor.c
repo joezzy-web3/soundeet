@@ -12,6 +12,7 @@ static uint64_t now_ns(void) {
   return (uint64_t)ts.tv_sec * 1000000000ull + ts.tv_nsec;
 }
 int main(int c, char **v) {
+  setvbuf(stdout, NULL, _IOLBF, 0); /* line-buffered, so log files fill as it runs and a kill loses nothing */
   uint16_t id = c > 1 ? atoi(v[1]) : 1;
   int coid = -1; uint32_t seq = 0;
   for (;;) {

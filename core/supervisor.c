@@ -18,6 +18,7 @@ static void start(child_t *k) {
          k->argv[1] ? k->argv[1] : "", k->pid);
 }
 int main(void) {
+  setvbuf(stdout, NULL, _IOLBF, 0); /* line-buffered, so log files fill as it runs and a kill loses nothing */
   for (int i = 0; i < N; i++) start(&kids[i]);
   for (;;) {
     int st; pid_t p = wait(&st);

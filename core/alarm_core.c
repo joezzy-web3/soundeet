@@ -86,6 +86,7 @@ static void on_ack(int s) {
   show();
 }
 int main(void) {
+  setvbuf(stdout, NULL, _IOLBF, 0); /* line-buffered, so log files fill as it runs and a kill loses nothing */
   for (int i = 0; i < MAX_SENSORS; i++) cause[i] = -1;
   cause[1] = 2; for (int i = 11; i <= 14; i++) cause[i] = 10; /* blackout: 11-14 follow bus 10 */
   int n = load();
