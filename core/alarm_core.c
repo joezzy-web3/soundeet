@@ -10,6 +10,8 @@
 #include "soundeet.h"
 #define MAX_SENSORS 64
 #define SETTLE_NS 5000000000LL /* suppression holds 5 s after cause */
+#define SILENT_NS 5000000000LL /* sensors report every 1 s; 5 s of nothing means it is not reporting */
+#define TICK_PULSE (_PULSE_CODE_MINAVAIL + 1)
 #define STATE_DIR "/tmp"
 #define STATE_FILE STATE_DIR "/soundeet_state"
 /* UNVERIFIED*: was active before a reboot, no fresh reading since. A reboot is a gap in
@@ -25,13 +27,20 @@ static int state[MAX_SENSORS], cause[MAX_SENSORS];
    or -1. So an unrelated earlier alarm no longer hides the root cause of a blackout. */
 static int first_of[MAX_SENSORS];
 static uint64_t since[MAX_SENSORS], last_high[MAX_SENSORS];
-#define STATE_MAGIC 0x53445333u /* "SDS3": state file layout version */
+/* Silent sensors: once a sensor has reported it is known, and the core expects it to keep
+   reporting. last_rx is the core's own clock at its last message (any message, resends
+   too); silent[] is set when that is older than SILENT_NS. known[] is saved, so a sensor
+   that dies while the core is down or across a reboot is still caught. */
+static uint8_t known[MAX_SENSORS], silent[MAX_SENSORS];
+static uint64_t last_rx[MAX_SENSORS];
+#define STATE_MAGIC 0x53445334u /* "SDS4": state file layout version */
 typedef struct {
   uint32_t magic;
   uint64_t boot_time, mono_ns; /* which boot wrote it, and its monotonic time then */
   int state[MAX_SENSORS], first_of[MAX_SENSORS];
   uint64_t since[MAX_SENSORS], last_high[MAX_SENSORS];
   uint32_t last_seq[MAX_SENSORS], epoch_of[MAX_SENSORS];
+  uint8_t known[MAX_SENSORS];
 } snap_t;
 static uint64_t boot_time(void) { return SYSPAGE_ENTRY(qtime)->boot_time; }
 static uint64_t mono_ns(void) {
@@ -46,6 +55,7 @@ static void save(void) {
   memcpy(s.state, state, sizeof state); memcpy(s.first_of, first_of, sizeof first_of);
   memcpy(s.since, since, sizeof since); memcpy(s.last_high, last_high, sizeof last_high);
   memcpy(s.last_seq, last_seq, sizeof last_seq); memcpy(s.epoch_of, epoch_of, sizeof epoch_of);
+  memcpy(s.known, known, sizeof known);
   const char *why = NULL;
   int fd = open(STATE_FILE ".tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (fd < 0) why = "open";
@@ -74,6 +84,7 @@ static int load(void) {
   memcpy(state, s.state, sizeof state); memcpy(first_of, s.first_of, sizeof first_of);
   memcpy(since, s.since, sizeof since); memcpy(last_high, s.last_high, sizeof last_high);
   memcpy(last_seq, s.last_seq, sizeof last_seq); memcpy(epoch_of, s.epoch_of, sizeof epoch_of);
+  memcpy(known, s.known, sizeof known);
   /* After a reboot the monotonic clock restarts and senders get new run ids, so saved
      times and sequence numbers mean nothing: keep the alarms, drop the bookkeeping.
      A changed boot time or a clock that went backwards both mean a reboot. */
@@ -105,13 +116,24 @@ static int incident_open(int r) { /* anything in it still to show the operator *
 static void show(void) {
   for (int r = 0; r < MAX_SENSORS; r++) if (first_of[r] >= 0 && !incident_open(r)) first_of[r] = -1;
   printf("---- alarm list ----\n");
-  for (int i = 0; i < MAX_SENSORS; i++) if (state[i] != NORMAL) {
+  for (int i = 0; i < MAX_SENSORS; i++) if (state[i] != NORMAL || silent[i]) {
     printf("sensor %2d  %-16s", i, sname[state[i]]);
     if (first_of[root(i)] == i && has_members(root(i))) printf(" << FIRST-OUT");
     if (state[i] == SUPPRESSED) printf(" (cause: sensor %d)", cause[i]);
+    if (silent[i]) printf(" !! NOT REPORTING");
     printf("\n");
   }
   printf("--------------------\n");
+}
+static void check_silent(void) { /* runs every second */
+  uint64_t now = mono_ns(); int changed = 0;
+  for (int i = 0; i < MAX_SENSORS; i++)
+    if (known[i] && !silent[i] && now - last_rx[i] > SILENT_NS) {
+      silent[i] = 1; changed = 1;
+      printf("sensor %d: NOT REPORTING (nothing for %llu s)\n", i,
+             (unsigned long long)((now - last_rx[i]) / 1000000000ULL));
+    }
+  if (changed) show();
 }
 static int masked(int s, uint64_t t) {
   int c = cause[s];
@@ -157,17 +179,31 @@ int main(void) {
   if (!a) { perror("name_attach"); return 1; }
   printf("core pid %d ready\n", getpid());
   if (n >= 0) { printf("restored %d alarms from %s\n", n, STATE_FILE); show(); }
+  /* known sensors get SILENT_NS from now to report, then the 1 s tick checks them */
+  for (int i = 0; i < MAX_SENSORS; i++) last_rx[i] = mono_ns();
+  struct sigevent ev; timer_t tid;
+  int self = ConnectAttach(0, 0, a->chid, _NTO_SIDE_CHANNEL, 0);
+  SIGEV_PULSE_INIT(&ev, self, SIGEV_PULSE_PRIO_INHERIT, TICK_PULSE, 0);
+  struct itimerspec it = { { 1, 0 }, { 1, 0 } };
+  if (self == -1 || timer_create(CLOCK_MONOTONIC, &ev, &tid) == -1 || timer_settime(tid, 0, &it, NULL) == -1) {
+    perror("silent-sensor timer"); return 1;
+  }
   for (;;) {
-    union { uint16_t type; sd_alarm_t al; sd_opack_t op; } u;
+    union { uint16_t type; struct _pulse pulse; sd_alarm_t al; sd_opack_t op; } u;
     int rcvid = MsgReceive(a->chid, &u, sizeof u, NULL);
-    if (rcvid <= 0) continue;
+    if (rcvid == 0) { if (u.pulse.code == TICK_PULSE) check_silent(); continue; }
+    if (rcvid < 0) continue;
     if (u.type == _IO_CONNECT) { MsgReply(rcvid, EOK, NULL, 0); continue; }
     if (u.type == SD_OP_ACK) { on_ack(u.op.sensor); save(); MsgReply(rcvid, EOK, NULL, 0); continue; }
     if (u.type != SD_ALARM || u.al.sensor >= MAX_SENSORS) { MsgError(rcvid, ENOSYS); continue; }
     sd_alarm_t *m = &u.al;
+    int s = m->sensor, back = silent[s], before = state[s];
+    last_rx[s] = mono_ns(); known[s] = 1; silent[s] = 0;
+    if (back) printf("sensor %d: reporting again\n", s);
     if (m->epoch != epoch_of[m->sensor]) { epoch_of[m->sensor] = m->epoch; last_seq[m->sensor] = 0; }
     sd_ack_t ack = { m->seq, m->seq <= last_seq[m->sensor] };
     if (!ack.dup) { last_seq[m->sensor] = m->seq; on_value(m); save(); }
+    if (back && state[s] == before) show(); /* on_value shows the list only on a state change */
     MsgReply(rcvid, EOK, &ack, sizeof ack);
   }
 }
