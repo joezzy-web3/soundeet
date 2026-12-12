@@ -273,7 +273,10 @@ function render() {
   if (!fresh) { title = 'No data from QNX'; sub = 'Is the VM up? See the note above.'; icon = '<path d="M18 6 6 18M6 6l12 12"/>'; icol = 'var(--muted)'; }
   else if (!latest.core) { title = 'Alarm Core not answering'; sub = 'Supervisor is restarting it'; icon = '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'; icol = 'var(--danger)'; }
   else if (fo.length) {
-    const f = fo[0]; const h = heldBy(f.id);
+    // the incident to headline: most alarms held back, then one still active, then lowest id
+    const live = (r) => (r.state === ACT || r.state === UNV ? 1 : 0);
+    const f = [...fo].sort((a, b) => heldBy(b.id) - heldBy(a.id) || live(b) - live(a) || a.id - b.id)[0];
+    const h = heldBy(f.id);
     title = `Incident: ${name(f.id).toLowerCase()} went first`;
     sub = `Sensor ${f.id} first-out · ${h} held back${fo.length > 1 ? ` · ${fo.length} incidents open` : ''}`;
     icon = '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'; icol = 'var(--danger)';
@@ -403,7 +406,8 @@ function renderEvents(bk) {
 function renderList(rows, coreUp, shown) {
   const list = rows.filter((r) => r.state !== NORMAL || (r.flags & F_SILENT));
   const rank = (r) => (NEEDS(r.state) ? 0 : ON_ACKED(r.state) ? 1 : r.state === SUP ? 2 : 3);
-  list.sort((a, b) => rank(a) - rank(b) || ((b.flags & F_FIRST) - (a.flags & F_FIRST)) || a.id - b.id);
+  const held = (id) => rows.filter((r) => r.state === SUP && r.cause === id).length;
+  list.sort((a, b) => rank(a) - rank(b) || ((b.flags & F_FIRST) - (a.flags & F_FIRST)) || held(b.id) - held(a.id) || a.id - b.id);
   $('listnote').textContent = !shown ? '' : `${list.length} not normal · ${coreUp ? 'live from the QNX core' : 'last known list'}`;
   if (!shown) return;
   if (!list.length) { $('list').innerHTML = '<div class="empty">All sensors normal. Nothing to show.</div>'; return; }
@@ -428,7 +432,13 @@ function connect() {
     const h = JSON.parse(e.data);
     $('hosttext').textContent = `QNX ${h.host}`;
     link = h.link; snaps = h.history || [];
-    if (snaps.length) { lastRx = snaps[snaps.length - 1].rx; const c = lastCore(); pidSeen = c ? c.pid : null; }
+    // a core restart that happened just before the page opened is in the history too
+    pidSeen = null; restart = null;
+    for (const s of snaps) if (s.core) {
+      if (pidSeen !== null && s.pid !== pidSeen) restart = { from: pidSeen, to: s.pid, at: s.rx };
+      pidSeen = s.pid;
+    }
+    if (snaps.length) lastRx = snaps[snaps.length - 1].rx;
     render();
   });
   es.addEventListener('snap', (e) => onSnap(JSON.parse(e.data)));
