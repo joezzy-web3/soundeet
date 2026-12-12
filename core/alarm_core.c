@@ -56,7 +56,7 @@ static void on_ack(int s) {
 }
 int main(void) {
   for (int i = 0; i < MAX_SENSORS; i++) cause[i] = -1;
-  cause[1] = 2; /* test: sensor 1 is a consequence of sensor 2 */
+  cause[1] = 2; for (int i = 11; i <= 14; i++) cause[i] = 10; /* blackout: 11-14 follow bus 10 */
   name_attach_t *a = name_attach(NULL, CORE_NAME, 0);
   if (!a) { perror("name_attach"); return 1; }
   printf("core pid %d ready\n", getpid());
