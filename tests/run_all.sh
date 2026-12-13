@@ -137,10 +137,10 @@ check "operator ack once saving works again: confirmed (exit 0)" \
 
 echo "== phase 2: reboot (simulated by changing the boot time in the save file)"
 n=$(lines)
-blackout 3 & bpid=$!
-# freeze: sensor 10 active-unacked, 15 active-acked, then stop everything at once
+# raise 10 then 15 directly (no scenario that could clear 10 while we freeze),
+# then freeze: sensor 10 active-unacked, 15 active-acked, stop everything at once
+udp "10 90"; sleep 0.6; udp "15 90"
 wait_then "$n" 'sensor 15: .*-> ACTIVE-UNACK' "/tmp/ack 15; $STOP" >/dev/null
-wait $bpid
 q "printf '\\001\\000\\000\\000\\000\\000\\000\\000' | dd of=/tmp/soundeet_state bs=1 seek=8 count=8 conv=notrunc 2>/dev/null"
 q "$START"; sleep 2
 udp "10 90"; sleep 1; udp "15 20"; sleep 1; udp "10 20"; sleep 16
