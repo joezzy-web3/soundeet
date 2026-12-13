@@ -14,6 +14,7 @@
 #define TICK_PULSE (_PULSE_CODE_MINAVAIL + 1)
 #define STATE_DIR "/tmp"
 #define STATE_FILE STATE_DIR "/soundeet_state"
+#define CAUSES_FILE "/tmp/soundeet_causes.conf" /* EFFECT CAUSE per line; see config/causes.conf */
 /* UNVERIFIED*: was active before a reboot, no fresh reading since. A reboot is a gap in
    observation, not proof the condition is still there or has gone; the first fresh
    reading decides. The _ACK variant remembers the operator had already acknowledged. */
@@ -108,6 +109,46 @@ static int load(void) {
   int n = 0; for (int i = 0; i < MAX_SENSORS; i++) if (state[i] != NORMAL) n++;
   return n;
 }
+/* The cause table comes from CAUSES_FILE. It is checked as a whole: one bad line and
+   the core keeps its built-in table and says why, because a typo must never quietly
+   turn suppression off (or on) for the wrong sensors. */
+static void builtin_causes(int *c) {
+  for (int i = 0; i < MAX_SENSORS; i++) c[i] = -1;
+  c[1] = 2; for (int i = 11; i <= 14; i++) c[i] = 10; /* blackout: 11-14 follow bus 10 */
+}
+static void load_causes(void) {
+  int c[MAX_SENSORS], links = 0, line = 0; char buf[256]; const char *why = NULL;
+  for (int i = 0; i < MAX_SENSORS; i++) c[i] = -1;
+  FILE *f = fopen(CAUSES_FILE, "r");
+  if (!f) {
+    builtin_causes(cause);
+    printf("cause table: %s not found (%s); using the built-in table\n", CAUSES_FILE, strerror(errno));
+    return;
+  }
+  while (!why && fgets(buf, sizeof buf, f)) {
+    line++;
+    char *h = strchr(buf, '#'); if (h) *h = 0;
+    int e, k, used; char extra;
+    if (sscanf(buf, " %c", &extra) != 1) continue;               /* blank or comment */
+    if (sscanf(buf, "%d %d%n", &e, &k, &used) != 2 || sscanf(buf + used, " %c", &extra) == 1)
+      why = "expected two sensor numbers: EFFECT CAUSE";
+    else if (e < 0 || e >= MAX_SENSORS || k < 0 || k >= MAX_SENSORS) why = "sensor number outside 0-63";
+    else if (e == k) why = "a sensor cannot cause itself";
+    else if (c[e] >= 0) why = "this effect is already listed";
+    else { c[e] = k; links++; }
+  }
+  fclose(f);
+  for (int i = 0; !why && i < MAX_SENSORS; i++)
+    if (c[i] >= 0 && c[c[i]] >= 0) { why = "a cause has a cause of its own (chains are not supported)"; line = 0; }
+  if (why) {
+    builtin_causes(cause);
+    if (line) printf("cause table: %s line %d: %s; using the built-in table\n", CAUSES_FILE, line, why);
+    else printf("cause table: %s: %s; using the built-in table\n", CAUSES_FILE, why);
+    return;
+  }
+  memcpy(cause, c, sizeof c);
+  printf("cause table: %d links from %s\n", links, CAUSES_FILE);
+}
 static int root(int s) { return cause[s] >= 0 ? cause[s] : s; }
 static int has_members(int r) { /* only cause groups mark a first-out, not lone alarms */
   for (int i = 0; i < MAX_SENSORS; i++) if (cause[i] == r) return 1;
@@ -189,8 +230,8 @@ static void on_ack(int s) {
 }
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0); /* line-buffered, so log files fill as it runs and a kill loses nothing */
-  for (int i = 0; i < MAX_SENSORS; i++) cause[i] = first_of[i] = -1;
-  cause[1] = 2; for (int i = 11; i <= 14; i++) cause[i] = 10; /* blackout: 11-14 follow bus 10 */
+  for (int i = 0; i < MAX_SENSORS; i++) first_of[i] = -1;
+  load_causes();
   int n = load();
   name_attach_t *a = name_attach(NULL, CORE_NAME, 0);
   if (!a) { perror("name_attach"); return 1; }

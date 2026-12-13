@@ -65,12 +65,14 @@ if [ -n "$running" ]; then
   echo "stop it first (bash tests/run_all.sh --stop)"; exit 2; fi
 trap cleanup EXIT
 scp -q -o BatchMode=yes $PROGS "$SOUNDEET_QNX:/tmp/" 2> >(grep -v '^\*\*' >&2) || { echo "copy failed"; exit 2; }
+scp -q -o BatchMode=yes "$ROOT/config/causes.conf" "$SOUNDEET_QNX:/tmp/soundeet_causes.conf" 2> >(grep -v '^\*\*' >&2) || { echo "copy of cause table failed"; exit 2; }
 q "cd /tmp && chmod +x $PROGS && $CLEAN"
 
 echo "== phase 1: crash during and after a blackout, silent sensors, acks"
 q "$START"
 sleep 1; log_from 0 start.log
 check "log files fill while running (no buffering)" has "$W/start.log" '^core pid [0-9]+ ready'
+check "cause table loaded from config/causes.conf (5 links)" has "$W/start.log" '^cause table: 5 links from /tmp/soundeet_causes.conf'
 # Sensor 2 (test pair) must be in alarm before the blackout, to show two incidents.
 wait_then 0 'sensor 2: .*-> ACTIVE-UNACK' true >/dev/null
 n=$(lines)
@@ -144,6 +146,25 @@ check "after reboot: sensor 15 unverified-acked (ack remembered)" has "$W/rafter
 check "unverified + high reading -> ACTIVE-UNACK" has "$W/r.log" '^sensor 10: UNVERIFIED-UNACK -> ACTIVE-UNACK'
 check "unverified-acked + normal reading -> normal" has "$W/r.log" '^sensor 15: unverified-acked -> normal'
 check "after reboot: new sensor readings accepted (no false duplicates)" has "$W/r.log" '^sensor [12]: .* -> '
+
+echo "== phase 3: cause table from a config file"
+CORE_KILL='kill $(grep -E "^core pid" /tmp/sup.log | tail -1 | cut -d" " -f3)'
+# a site that decides bilge level (15) follows the blackout too: one more line in the file
+q "/tmp/ack >/dev/null; cp /tmp/soundeet_causes.conf /tmp/causes.keep; echo '15 10' >> /tmp/soundeet_causes.conf"
+n=$(lines); q "$CORE_KILL"; sleep 2
+blackout 4 & bpid=$!
+wait_then "$n" 'sensor 15: .*-> (ACTIVE-UNACK|suppressed)' true >/dev/null; sleep 1
+wait $bpid; log_from "$n" c1.log
+check "changed cause table is used after a core restart (6 links)" has "$W/c1.log" '^cause table: 6 links from /tmp/soundeet_causes.conf'
+check "config change: bilge (15) now held back by the blackout" has "$W/c1.log" '^sensor 15: normal -> suppressed'
+# a broken file (a sensor causing itself) is rejected as a whole, with the line and reason
+q "/tmp/ack >/dev/null; printf '11 10\\n10 10\\n' > /tmp/soundeet_causes.conf"
+n=$(lines); q "$CORE_KILL"; sleep 2; log_from "$n" c2.log
+check "bad cause table rejected with line and reason, built-in table used" has "$W/c2.log" '^cause table: /tmp/soundeet_causes.conf line 2: a sensor cannot cause itself; using the built-in table'
+q "printf '12 11\\n11 10\\n' > /tmp/soundeet_causes.conf"
+n=$(lines); q "$CORE_KILL"; sleep 2; log_from "$n" c3.log
+check "cause chains rejected (a cause with its own cause)" has "$W/c3.log" '^cause table: /tmp/soundeet_causes.conf: a cause has a cause of its own'
+q "mv /tmp/causes.keep /tmp/soundeet_causes.conf"
 
 echo
 echo "== $pass passed, $fail failed"

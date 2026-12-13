@@ -43,6 +43,7 @@ if [ -n "$running" ]; then
 else
   echo "== deploy and start Soundeet on $SOUNDEET_QNX"
   scp -q -o BatchMode=yes $PROGS "$SOUNDEET_QNX:/tmp/" 2> >(grep -v '^\*\*' >&2) || { echo "copy failed"; exit 2; }
+  scp -q -o BatchMode=yes "$ROOT/config/causes.conf" "$SOUNDEET_QNX:/tmp/soundeet_causes.conf" 2> >(grep -v '^\*\*' >&2) || { echo "copy of cause table failed"; exit 2; }
   # $! on QNX gives the pids we start, so we stop exactly those.
   started=$(q "cd /tmp && chmod +x $PROGS || exit 1
     nohup /tmp/supervisor < /dev/null > /tmp/sup.log 2>&1 & s=\$!;
