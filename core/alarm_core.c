@@ -70,9 +70,22 @@ static int save(void) { /* 0 = durably saved, -1 = not */
     if (close(fd) != 0 && !why) why = "close";
     if (!why && rename(STATE_FILE ".tmp", STATE_FILE) != 0) why = "rename";
   }
-  if (!why) { /* make the rename itself durable; not every filesystem supports this */
+  if (!why) { /* make the rename itself durable: sync the directory too */
+    static int dir_sync_unsupported;
     int d = open(STATE_DIR, O_RDONLY);
-    if (d >= 0) { fsync(d); close(d); }
+    if (d < 0) why = "open dir";
+    else {
+      if (fsync(d) != 0) {
+        if (errno == EINVAL || errno == ENOTSUP || errno == ENOSYS || errno == EBADF) {
+          /* this filesystem cannot sync a directory: say so once, don't claim more */
+          if (!dir_sync_unsupported)
+            printf("note: %s cannot sync a directory (%s); the rename is only as durable as this filesystem makes it\n",
+                   STATE_DIR, strerror(errno));
+          dir_sync_unsupported = 1;
+        } else why = "fsync dir";
+      }
+      close(d);
+    }
   }
   if (why && !save_failed)
     printf("WARNING: alarm list NOT saved to %s (%s: %s); a restart would lose it\n",

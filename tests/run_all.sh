@@ -121,13 +121,19 @@ n=$(lines)
 # block saving: a directory where the core writes its temp file (retry: the core may
 # be mid-save, holding that name for a moment)
 q 'i=0; until mkdir /tmp/soundeet_state.tmp 2>/dev/null; do i=$((i+1)); [ $i -gt 50 ] && exit 1; sleep 0.05; done
-   sleep 3; rmdir /tmp/soundeet_state.tmp; sleep 3'
+   sleep 1; o=$(/tmp/ack 2>&1); echo "ack-blocked: $o exit=$?"
+   sleep 2; rmdir /tmp/soundeet_state.tmp; sleep 1
+   o=$(/tmp/ack 2>&1); echo "ack-after: $o exit=$?"; sleep 2' > "$W/p5ack.out"
 log_from "$n" p5.log
 check "failed save prints a warning" has "$W/p5.log" '^WARNING: alarm list NOT saved'
 check "warning clears when saving works again" has "$W/p5.log" '^alarm list saving works again'
 check "unsaved reading is not confirmed: sensor holds and resends it" has "$W/p5.log" '^sensor [12]: seq [0-9]+ not saved by the core, holding and resending'
 check "held reading confirmed once saving works (no gap in the log)" \
   bash -c "awk '/not saved by the core/{h=NR} /^alarm list saving works again/{w=NR} END{exit !(h && w && h < w)}' '$W/p5.log'"
+check "operator ack while saving fails: told it is NOT saved (exit 1)" \
+  bash -c "grep -Eq '^ack-blocked: ack applied but NOT saved.*exit=1' '$W/p5ack.out'"
+check "operator ack once saving works again: confirmed (exit 0)" \
+  bash -c "grep -Eq '^ack-after: ack sent.*exit=0' '$W/p5ack.out'"
 
 echo "== phase 2: reboot (simulated by changing the boot time in the save file)"
 n=$(lines)
