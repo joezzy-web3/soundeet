@@ -52,7 +52,7 @@ static uint64_t mono_ns(void) {
   return (uint64_t)t.tv_sec * 1000000000ULL + t.tv_nsec;
 }
 static int save_failed;
-static void save(void) {
+static int save(void) { /* 0 = durably saved, -1 = not */
   /* write .tmp, flush it to disk, then rename: a crash or power cut leaves
      either the old list or the new one, never half a file */
   snap_t s = { STATE_MAGIC, boot_time(), mono_ns() };
@@ -78,6 +78,7 @@ static void save(void) {
            STATE_FILE, why, strerror(errno));
   else if (!why && save_failed) printf("alarm list saving works again\n");
   save_failed = why != NULL;
+  return why ? -1 : 0;
 }
 static int load(void) {
   snap_t s; int fd = open(STATE_FILE, O_RDONLY);
@@ -211,7 +212,11 @@ int main(void) {
     if (rcvid < 0) continue;
     if (u.type == _IO_CONNECT) { MsgReply(rcvid, EOK, NULL, 0); continue; }
     if (u.type == SD_GET_LIST) { sd_list_t l; get_list(&l); MsgReply(rcvid, EOK, &l, sizeof l); continue; }
-    if (u.type == SD_OP_ACK) { on_ack(u.op.sensor); save(); MsgReply(rcvid, EOK, NULL, 0); continue; }
+    if (u.type == SD_OP_ACK) { /* the operator is told if the ack could not be saved */
+      on_ack(u.op.sensor);
+      if (save() != 0) MsgError(rcvid, EIO); else MsgReply(rcvid, EOK, NULL, 0);
+      continue;
+    }
     if (u.type != SD_ALARM || u.al.sensor >= MAX_SENSORS) { MsgError(rcvid, ENOSYS); continue; }
     sd_alarm_t *m = &u.al;
     int s = m->sensor, back = silent[s], before = state[s];
@@ -219,8 +224,12 @@ int main(void) {
     if (back) printf("sensor %d: reporting again\n", s);
     if (m->epoch != epoch_of[m->sensor]) { epoch_of[m->sensor] = m->epoch; last_seq[m->sensor] = 0; }
     sd_ack_t ack = { m->seq, m->seq <= last_seq[m->sensor] };
-    if (!ack.dup) { last_seq[m->sensor] = m->seq; last_val[s] = m->value; has_val[s] = 1; on_value(m); save(); }
+    /* Apply first, so the engineer sees the alarm even if the disk is failing; but confirm
+       only once it is durably saved. If saving fails the sender gets EIO, keeps the reading
+       and resends; the resend is a duplicate for the alarm logic and just retries the save. */
+    if (!ack.dup) { last_seq[m->sensor] = m->seq; last_val[s] = m->value; has_val[s] = 1; on_value(m); }
     if (back && state[s] == before) show(); /* on_value shows the list only on a state change */
+    if ((!ack.dup || save_failed) && save() != 0) { MsgError(rcvid, EIO); continue; }
     MsgReply(rcvid, EOK, &ack, sizeof ack);
   }
 }

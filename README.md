@@ -1,12 +1,12 @@
 # Soundeet
 
-![QNX SDP 8.0](https://img.shields.io/badge/QNX%20SDP-8.0-1E3A8A) ![Runs on QEMU](https://img.shields.io/badge/runs%20on-QEMU%20x86__64-6E4FC7) ![Tests 24/24](https://img.shields.io/badge/QNX%20tests-24%2F24%20pass-16A34A) ![Licence MIT](https://img.shields.io/badge/licence-MIT-E3B23C)
+![QNX SDP 8.0](https://img.shields.io/badge/QNX%20SDP-8.0-1E3A8A) ![Runs on QEMU](https://img.shields.io/badge/runs%20on-QEMU%20x86__64-6E4FC7) ![Tests 26/26](https://img.shields.io/badge/QNX%20tests-26%2F26%20pass-16A34A) ![Licence MIT](https://img.shields.io/badge/licence-MIT-E3B23C)
 
-### Engine-room alarms that tell you what broke first, and survive a crash.
+### The engine-room alarm system that remembers what happened, even when it fails.
 
 When a ship's generator trips, the engine room doesn't raise one alarm. It raises a dozen. The lube-oil pressure drops, the cooling water heats up, the fuel pressure falls and the steering gear loses power, all within seconds and all flashing at once. The engineer on watch has to work out which one is the cause while the rest scream at them. This is called an **alarm flood**. In the 1994 Texaco Milford Haven refinery explosion, the UK Health and Safety Executive found the two operators faced 275 alarms in the last 11 minutes. The EEMUA 191 alarm guidance asks for fewer than 10 alarms in the first 10 minutes after a major upset.
 
-**Soundeet** is an alarm core for QNX 8.0 that shows the **root cause first** and holds back the alarms it caused. The engineer sees **2 things to act on instead of 8**. It is also built to keep working when it fails itself. Kill the alarm core in the middle of a blackout, and the QNX supervisor restarts it in about 200 ms. It reloads its alarm list from disk, and nothing the engineer still needs to see is lost. Sensors hold and resend every reading until the core confirms it.
+**Soundeet** is an alarm core for QNX 8.0 that marks the alarm that tripped **first** in each incident (the *first-out*) and holds back the alarms its cause table says follow from it. The engineer sees **2 things to act on instead of 8**. It is also built to keep working when it fails itself. Kill the alarm core in the middle of a blackout, and the QNX supervisor restarts it in about 200 ms. It reloads its alarm list from disk, and nothing the engineer still needs to see is lost. Sensors hold and resend every reading until the core confirms it has saved it.
 
 **▶ Live demo: [soundeet.vercel.app](https://soundeet.vercel.app)**. It's a real run of the core on QNX 8.0: a blackout, a core crash and restart, then an acknowledge. [Jump to the crash](https://soundeet.vercel.app/?t=7). When the QNX VM is running, the same page switches to **live**.
 
@@ -19,22 +19,22 @@ When a ship's generator trips, the engine room doesn't raise one alarm. It raise
 >    - The unrelated bilge alarm (15) still gets through.
 >    - The headline reads **3 to act on**, with **8 without Soundeet** crossed out.
 > 2. **See it survive its own crash.** In the same replay, the alarm core was killed mid-blackout. The status card reads *"Core restarted (pid 29130775 → 29765655) · alarm list restored from disk"*, and the list is identical.
-> 3. **Read the proof.** Every claim above is a check in [`tests/run_all.sh`](tests/run_all.sh): 24 checks against the real programs on QNX 8.0, including crash, reboot, save-failure and silent-sensor cases. [Sample output below](#tests-24-checks-on-qnx).
+> 3. **Read the proof.** Every claim above is a check in [`tests/run_all.sh`](tests/run_all.sh): 26 checks against the real programs on QNX 8.0, including crash, reboot, save-failure and silent-sensor cases. [Sample output below](#tests-26-checks-on-qnx).
 
 ## Judge summary
 
-**Problem:** during a plant upset, an alarm system floods the operator with consequences and hides the cause. It can also lose its own alarm list if it crashes, at exactly the moment it is needed.
+**Problem:** during a plant upset, an alarm system floods the operator with consequences and buries the alarm that came first. It can also lose its own alarm list if it crashes, at exactly the moment it is needed.
 
 **What Soundeet guarantees:**
-- **First-out per incident.** In each incident (a cause and its consequences), the alarm that tripped first is marked FIRST-OUT. Consequences that arrive within 5 s of their cause are suppressed: still recorded, but not shouted.
-- **No alarm is lost to a crash.** Every change is saved crash-safely (temp file, fsync, rename, fsync of the directory) before the sender is acknowledged. Senders hold and resend until acknowledged, and duplicates are dropped by sequence number and run id.
+- **First-out per incident.** In each incident (a cause and its consequences, from a cause table), the alarm that tripped first is marked FIRST-OUT. Soundeet doesn't infer causes; it applies the table the engineers give it. Consequences that arrive within 5 s of their cause are suppressed: still recorded, but not shouted.
+- **No alarm is lost to a crash.** A reading is confirmed to its sender only after it is saved crash-safely (temp file, fsync, rename, fsync of the directory). If the save fails, the core still shows the alarm, but answers `EIO`, and the sender keeps the reading and resends it until the save succeeds. Duplicates are dropped by sequence number and run id.
 - **A reboot is treated as a gap in observation.** Active alarms come back as **UNVERIFIED** until their sensor reports again. They are never silently cleared or assumed still true.
 - **Silent sensors are alarms too.** A sensor that has reported once and then goes quiet for 5 s is flagged **NOT REPORTING**, even across restarts.
 
 **Try it:** [soundeet.vercel.app](https://soundeet.vercel.app) (replay, or live when the VM runs) · [build and run on QEMU](#build-and-run-on-qnx-80-qemu)
 
 **Proof:**
-- **QNX tests:** `bash tests/run_all.sh` builds, deploys and runs 24 checks on QNX 8.0 in about 2 minutes. Last run: **24 passed, 0 failed**.
+- **QNX tests:** `bash tests/run_all.sh` builds, deploys and runs 26 checks on QNX 8.0 in about 2 minutes. Last run: **26 passed, 0 failed**.
 - **Recording:** the web recording is real output of `sd_pub` from the QNX core ([`dashboard/recording.json`](dashboard/recording.json)).
 
 **Status:** a working prototype on QNX 8.0 under QEMU. It's a demo, **not class-approved marine equipment** ([what production would need](#limits-and-path-to-production)).
@@ -82,7 +82,7 @@ flowchart LR
 | `suppressed` | High within 5 s of its cause going high (cause table: 11–14 ← 10, 1 ← 2) | `normal` when it drops |
 | `UNVERIFIED-UNACK` / `unverified-acked` | Was active before a reboot, no fresh reading yet | The first fresh reading decides: high → active, normal → cleared / normal |
 
-## What we tested on QNX (24 checks)
+## What we tested on QNX (26 checks)
 
 `tests/run_all.sh` builds everything with `qcc`, copies it to the VM, starts the supervisor and gateway, and drives real scenarios. Each check reads the core's own log on QNX.
 
@@ -92,11 +92,11 @@ flowchart LR
 | **First-out per incident** | Sensor 10 is first-out for the blackout, sensor 2 for its test pair · 11–14 suppressed by 10 · sensor 15 waits for an ack with no first-out marker · a second blackout gets its own first-out · an ack during a blackout keeps the first-out |
 | **Crash after the blackout** | 10 and 15 stay `cleared-unack`: a crash never "forgets" something the operator hasn't seen · an operator ack clears them |
 | **Silent sensors** | 10–15 flagged after the simulator stops · flagged again after a core restart · live sensors 1 and 2 never flagged · "reporting again" when readings return |
-| **Save failure** | When saving is blocked, the core warns that a restart would lose the list · the warning clears when saving works again |
+| **Save failure** | When saving is blocked, the core warns that a restart would lose the list · a reading it could not save is **not confirmed**: the sensor holds it and resends · it is confirmed once saving works again, and the warning clears |
 | **Reboot** | A changed boot time is detected and active alarms are marked unverified · sensor 10 is `UNVERIFIED-UNACK`, still first-out · sensor 15 is `unverified-acked` (the ack is remembered) · unverified + high reading → `ACTIVE-UNACK` · unverified-acked + normal reading → normal · new sensor readings are accepted after a reboot (no false duplicates) |
 | **Logging** | Log files fill while running (line-buffered stdout, so a kill loses nothing) |
 
-<a id="tests-24-checks-on-qnx"></a>
+<a id="tests-26-checks-on-qnx"></a>
 Sample output, run on 13 Dec 2026:
 
 ```
@@ -111,7 +111,7 @@ Sample output, run on 13 Dec 2026:
   ...
   PASS  after reboot: new sensor readings accepted (no false duplicates)
 
-== 24 passed, 0 failed
+== 26 passed, 0 failed
 ```
 
 The reboot handling was also checked with a real power-off of the VM. After it, the core reported *"reboot since save … 2 active alarms unverified"*, and each alarm settled correctly on its first fresh reading.
@@ -155,10 +155,10 @@ printf 'HOSTNAME=noname\nIP_ADDR=192.168.122.10/24\nTIME_SERVERS=pool.ntp.org\n'
 
 Alternatively, pass `--ip=192.168.122.10/24` to `mkqnximage` when you build. Check the VM with `ssh qnxuser@192.168.122.10 uname -a`.
 
-**2. Run every test** (builds, deploys, runs 24 checks, then stops everything it started):
+**2. Run every test** (builds, deploys, runs 26 checks, then stops everything it started):
 
 ```bash
-bash tests/run_all.sh                      # ends with "== 24 passed, 0 failed"
+bash tests/run_all.sh                      # ends with "== 26 passed, 0 failed"
 bash tests/run_all.sh --stop               # only stop Soundeet programs on QNX
 ```
 
@@ -226,7 +226,7 @@ It also has these safety features:
 | [`core/ack.c`](core/ack.c) | Operator acknowledge (`/tmp/ack [sensor]`) |
 | [`core/sd_pub.c`](core/sd_pub.c) | Read-only snapshot publisher for the dashboard |
 | [`sim/blackout.sh`](sim/blackout.sh) | The blackout scenario over UDP (sensors 10–15) |
-| [`tests/run_all.sh`](tests/run_all.sh) | All 24 checks on QNX |
+| [`tests/run_all.sh`](tests/run_all.sh) | All 26 checks on QNX |
 | [`dashboard/`](dashboard/) | Bridge (`server.js`), page, start script, web functions (`api/`), recording |
 | [`gate/gate.c`](gate/gate.c) | Day-1 check that `name_attach` / `MsgSend` work on the VM |
 | [`scripts/net-up.sh`](scripts/net-up.sh) | Recreates the host bridge for the VM |
@@ -234,7 +234,7 @@ It also has these safety features:
 ## Design decisions
 
 - **The reply is the receipt.** QNX's synchronous `MsgSend` means a sender knows the core has the reading, and has saved it, once `MsgSend` returns. We didn't need a queue or a broker.
-- **Save before you reply.** The core saves each change to disk before replying to the sender. A crash at any moment leaves either the old list or the new one, never half a file, and no acknowledged reading is lost.
+- **Save before you confirm.** The core replies `EOK` only after the change is on disk. A crash at any moment leaves either the old list or the new one, never half a file, and no confirmed reading is lost. If the disk fails, the alarm is still shown at once (a full disk must never hide an alarm), and the sender keeps the reading until it can be saved.
 - **First-out per incident, not global.** An earlier unrelated alarm (the test pair) must not steal the first-out of a blackout. Our first version did exactly that, and a test caught it.
 - **A reboot proves nothing either way.** After a reboot, alarm times and sequence numbers from the old boot are meaningless. So the alarms are kept, but as UNVERIFIED, until a fresh reading decides.
 - **Run ids, not pids.** Pids repeat, above all after a reboot, and a repeated id would make the core drop fresh readings as duplicates. `/dev/urandom` returns zeros on this target, so run ids mix `CLOCK_REALTIME`, `ClockCycles()` and the pid.
@@ -245,6 +245,8 @@ It also has these safety features:
 - **The cause table is hard-coded** (11–14 ← 10, 1 ← 2). A real ship needs it from configuration, reviewed by the vessel's engineers.
 - **The sensors are simulated** (UDP and test programs). The next step is a real input: the QNX Sensor Framework, or a Modbus or NMEA gateway.
 - **Acknowledging is only possible from QNX for now** (`/tmp/ack`). Dashboard acks with occurrence ids are next, followed by demo buttons to start a blackout and crash the core from the page.
+- **The supervisor is simple.** It restarts a dead child after a fixed 200 ms, with no backoff and no restart limit. A production supervisor needs both, plus an alarm when a component keeps dying.
+- **While saving fails, the UDP gateway holds its current reading** and forwards nothing else until it's saved. That's safe (nothing confirmed is lost), but other sensors wait behind it.
 - **There is one core.** A real installation needs a redundant pair, and certification against class rules (DNV, ABS, Lloyd's Register) and IEC 62682 / ISA-18.2 alarm management. Soundeet is a demo and is **not class-approved**.
 
 ## Licence

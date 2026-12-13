@@ -19,15 +19,21 @@ int main(int c, char **v) {
     ++seq;
     int high = ((seq + id * 3) / 15) % 2;
     sd_alarm_t m = { SD_ALARM, id, seq, now_ns(), high ? 80 : 20, run };
-    sd_ack_t ack;
-    for (;;) { /* hold until the core confirms */
+    sd_ack_t ack; int warned = 0;
+    for (;;) { /* hold until the core confirms it has saved it */
       if (coid == -1 && (coid = name_open(CORE_NAME, 0)) == -1) {
         printf("sensor %u: core down, holding seq %u\n", id, seq);
         sleep(1); continue;
       }
       if (MsgSend(coid, &m, sizeof m, &ack, sizeof ack) == 0) break;
-      printf("sensor %u: seq %u not delivered, resending\n", id, seq);
-      name_close(coid); coid = -1;
+      if (errno == EIO) { /* core got it but could not save it: keep it, resend */
+        if (!warned) printf("sensor %u: seq %u not saved by the core, holding and resending\n", id, seq);
+        warned = 1;
+      } else {
+        printf("sensor %u: seq %u not delivered, resending\n", id, seq);
+        name_close(coid); coid = -1;
+      }
+      usleep(200000);
     }
     sleep(1);
   }

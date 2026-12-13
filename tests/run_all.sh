@@ -123,6 +123,9 @@ q 'i=0; until mkdir /tmp/soundeet_state.tmp 2>/dev/null; do i=$((i+1)); [ $i -gt
 log_from "$n" p5.log
 check "failed save prints a warning" has "$W/p5.log" '^WARNING: alarm list NOT saved'
 check "warning clears when saving works again" has "$W/p5.log" '^alarm list saving works again'
+check "unsaved reading is not confirmed: sensor holds and resends it" has "$W/p5.log" '^sensor [12]: seq [0-9]+ not saved by the core, holding and resending'
+check "held reading confirmed once saving works (no gap in the log)" \
+  bash -c "awk '/not saved by the core/{h=NR} /^alarm list saving works again/{w=NR} END{exit !(h && w && h < w)}' '$W/p5.log'"
 
 echo "== phase 2: reboot (simulated by changing the boot time in the save file)"
 n=$(lines)
