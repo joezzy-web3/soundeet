@@ -1,0 +1,7 @@
+{
+  "name": "soundeet-web",
+  "private": true,
+  "description": "Soundeet dashboard web version (Vercel): static page plus /api/push and /api/live",
+  "engines": { "node": ">=20" },
+  "dependencies": { "redis": "^6.4.0" }
+}
